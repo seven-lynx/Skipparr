@@ -1,2 +1,3 @@
 /.rundown/
 node_modules/
+/vendor/
