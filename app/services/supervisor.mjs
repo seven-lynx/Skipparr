@@ -77,6 +77,7 @@ const KILL_TREE = (pid) =>
 export function createSupervisor({
   service = 'radarr',
   exe,
+  args = [],
   dir,
   port,
   ping,
@@ -87,6 +88,8 @@ export function createSupervisor({
   deadlineMs = 90_000,
   intervalMs = 500,
   stopMs = 15_000,
+  restartMs = 500,
+  maxRestartMs = 30_000,
   tail = TAIL,
 }) {
   if (typeof exe !== 'string' || exe === '') {
@@ -207,7 +210,7 @@ export function createSupervisor({
     const life = { error: null, exit: null };
 
     try {
-      child = spawn(exe, [dataArgument(dir)], {
+      child = spawn(exe, [...args, dataArgument(dir)], {
         cwd: dirname(exe),
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -298,5 +301,22 @@ export function createSupervisor({
     return status();
   }
 
-  return { service, start, stop, status };
+  /**
+   * Starts the service again, waiting longer before each attempt.
+   *
+   * A service that dies on boot dies again if it is restarted in the same millisecond: the port
+   * it wanted is still held, the file it read is still being written. The wait doubles with each
+   * attempt the caller reports and stops doubling at a ceiling, so a permanently broken install
+   * costs one start every thirty seconds rather than a spinning disk.
+   */
+  async function restart({ attempt = 1 } = {}) {
+    if (state.state === 'running' || state.state === 'starting') await stop();
+
+    const wait = Math.min(restartMs * 2 ** (Math.max(attempt, 1) - 1), maxRestartMs);
+    if (wait > 0) await sleep(wait);
+
+    return start();
+  }
+
+  return { service, start, stop, restart, status };
 }

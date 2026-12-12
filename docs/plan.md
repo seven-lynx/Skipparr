@@ -234,7 +234,8 @@ whether the next one runs, which is why the selftest exists at all.
 - The suite is `node:test`, run by `npm test`, and every module takes its collaborators -
   the spawn function, the clock, the fetch, the directory root - as arguments. No test
   launches a real service, opens a window, or reaches the network; the fake service binary
-  binds loopback and nothing else.
+  binds loopback and nothing else, and does nothing at all unless it is handed a data
+  directory, because `npm test` loads it as a test file too.
 - One test file per module, named after it; a module whose lifecycle outgrew one file keeps
   one file per behaviour, named the same way (`supervisor-start`, `supervisor-stop`). A
   recorded release payload in the test fixtures stands in for GitHub's JSON, and a fake
