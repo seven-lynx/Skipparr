@@ -12,6 +12,17 @@ that rebuilds and republishes itself whenever any of the three upstreams publish
 version. The services are shipped unmodified. Skipparr is the supervisor, the window, and
 the wiring between them.
 
+## What a person needs before installing it
+
+- Windows 10 22H2 or Windows 11, x64. Nothing else: no .NET install to find, no Node on the
+  PATH, no console. If the pinned assets need a runtime band, the installer carries it.
+- A download client they already run - qBittorrent, SABnzbd, NZBGet, Transmission or
+  Deluge - reachable from this machine, with its URL, port and credentials to hand.
+  Skipparr configures that client once; it never installs or manages one.
+- A media root on a local or network drive, or the appetite to pick one in the wizard.
+- Optionally, indexer accounts. Without them Radarr and Sonarr run and find nothing, which
+  is a state the status bar names rather than hides.
+
 ## Goals
 
 - One installer, one window, one tray icon and one updater, for the three applications a
@@ -20,6 +31,7 @@ the wiring between them.
   reimplementation of it.
 - The three wired to each other on first run: Prowlarr pushes indexers into Radarr and
   Sonarr, and both point at one download client the user already runs.
+- A first run that asks three questions, and a second run that asks none.
 - A visible account of what is running: three health dots, the three versions the services
   report about themselves, and the log of whichever one is misbehaving.
 - A new Skipparr release within hours of any upstream release, with no human step between
@@ -33,9 +45,12 @@ the wiring between them.
   maintainers published them, and that is also what keeps the GPL obligations simple.
 - Installing or managing download clients, indexers or a media server. We configure a
   client the user already runs, and we stop there.
+- Choosing a media server for the user, or presenting a library of our own. Radarr and
+  Sonarr serve their own pages to whatever plays the files.
 - Multi-user hosting, remote access, or any bind address other than loopback.
 - Code signing for the first release. Recorded as an open item, not silently skipped.
 - Linux and macOS. The Windows x64 build is the product.
+- A plugin system, a theme, or settings of our own beyond the three the wizard needs.
 
 ## What "all the features" means here
 
@@ -53,23 +68,36 @@ exposes its own REST API on loopback: the wizard, the health checks, the version
 the wiring screen all go through that API rather than through a database or a config file
 we would have to keep in step with their schema.
 
-
 ## Architecture
 
 - `app/main.mjs`: the Electron main process. Window, tab host, tray, single-instance lock,
-  and the updater.
+  and the updater's entry point.
+- `app/tabs.mjs`: the tab model - which views exist, what each one loads, and the order the
+  strip shows. Pure, with the view constructor passed in.
+- `app/policy.mjs`: the loopback allowlist and the `webPreferences` every view gets, as
+  data, so a test reads them instead of a review trusting them.
+- `app/logs.mjs`: the log tail - a ring buffer over a service's own log file, redacted.
+- `app/lifecycle.mjs`: single instance, tray, start at login, and the quit path that stops
+  every child.
+- `app/wizard.mjs`: the first-run state machine, from three answers to a provisioning plan.
+- `app/updater.mjs`: the installed build's check for a newer release, and the restart into
+  it.
 - `app/services/layout.mjs`: data directories, port allocation and `config.xml` seeding.
-  Takes the app data directory as an argument.
+  Takes the app data directory and the port probe as arguments.
 - `app/services/supervisor.mjs`: spawn, health, stop, and restart with backoff. Takes the
   spawn function and a clock as arguments.
+- `app/services/status.mjs`: the loopback HTTP calls - ping and system status - and the one
+  JSON error shape every caller sees.
 - `app/services/wiring.mjs`: the HTTP calls that provision Prowlarr apps, root folders, a
   quality profile and the download client.
 - `app/renderer/`: our own chrome only - tab strip, status bar, wizard, settings. Plain
   HTML, CSS and JavaScript, no framework.
 - `scripts/`: the pipeline - `upstream.mjs`, `fetch.mjs`, `runtime.mjs`, `package.mjs`,
-  `selftest.mjs`. Node, no dependencies.
+  `release.mjs`, `selftest.mjs`. Node, no dependencies.
 - `vendor/`: extracted upstream binaries. Gitignored, rebuilt from the pin, never
   committed.
+- `test/`: one file per module, `node:test`, plus `test/fixtures/` for the recorded release
+  payload and the fake service binary.
 
 Every module takes its collaborators as arguments, the way rundown takes git and run, so
 the suite never launches a service, opens a window, or touches the network.
@@ -77,6 +105,57 @@ the suite never launches a service, opens a window, or touches the network.
 Each service runs as its own process on its own loopback port, with its own data
 directory, and is stopped when Skipparr exits. A tab is a view onto that process, created
 the first time the tab is activated, so an unused tab costs nothing.
+
+## Decisions
+
+Settled, and written here so it is not re-litigated at turn six. Reopening one is a change
+to this document first.
+
+- **The tab is a view, not a port.** A `WebContentsView` onto the service's own loopback
+  URL: no iframe, no reverse proxy, no reimplementation.
+- **One process, one data directory, one port per service.** Nothing is shared between the
+  three but the window and our state file, so a service that dies takes nothing else with
+  it.
+- **Skipparr owns no library data.** Media paths, indexers, quality profiles and download
+  history live in each service's own SQLite database, written through its API. We never
+  read that database.
+- **State lives under `%LOCALAPPDATA%\Skipparr`.** `data\<service>\` per service, and
+  `skipparr.json` for our own handful of facts. The checkout holds none of it.
+- **Ports are preferred, never stolen.** Radarr 7878, Sonarr 8989, Prowlarr 9696, then the
+  first free port in 17000-17999. A port another process answers on is skipped, and the
+  choice is written to `config.xml` and remembered, so a restart reuses it.
+- **`config.xml` is seeded once.** `BindAddress=127.0.0.1`, `Port`, `ApiKey` (32 lowercase
+  hex), `LaunchBrowser=False`, `UpdateMechanism=External`, `AnalyticsEnabled=False`. An
+  existing file is read, never rewritten.
+- **Health is the service's own answer.** `/ping` returning 200 and `{"status":"OK"}`; the
+  version and the health detail come from `/api/vN/system/status` - v3 on Radarr and
+  Sonarr, v1 on Prowlarr.
+- **The shell states nothing it did not read.** No version, no health and no port comes
+  from a constant or a guess.
+- **Closing is not quitting.** Closing the window hides to the tray and leaves the three
+  running; Quit, an OS shutdown, and a second launch of a running Skipparr all stop them.
+- **Skipparr's version is semver from 0.** A patch for each upstream republish, a minor for
+  a feature of our own, a tag `v<version>`. The pin is not the version.
+- **The feed is this repository's releases.** The installed build reads `latest.yml`; the
+  portable zip is published beside it and cannot replace itself while running.
+- **Credentials stay in the service that owns them.** The wizard writes a download client's
+  password into Radarr and Sonarr through their APIs. It is never in a Skipparr file, and
+  the log tail redacts what the services print.
+
+## Assumptions the pinned build settles
+
+Where this document commits to a behaviour and the binary is the authority, the phase that
+needs the answer reads it from the pinned asset rather than guessing, and a disagreement
+changes this section instead of being worked around:
+
+- The argument or environment variable that moves a service's data directory, read from the
+  `--help` of the pinned build.
+- The runtime band each asset needs, read from its own `runtimeconfig.json`.
+- Whether an API key written into `config.xml` is accepted on the first start.
+- Prowlarr's application schema, and whether `syncLevel` `fullSync` is what makes an indexer
+  land in Radarr and Sonarr without a manual sync.
+- Whether a throwaway start on an allocated port leaves a database behind that a later
+  start refuses.
 
 ## The pin
 
@@ -100,6 +179,10 @@ guarantee and `vendor/` is rebuilt from it.
 }
 ```
 
+Three things write it, and nothing else does: the watcher when an upstream moves, a person
+following the hand-pin procedure, and a test that writes its own copy and never touches
+the real file.
+
 A digest that does not match is a refusal, not a warning. Which of the three need a
 bundled .NET runtime is read from each asset's own `runtimeconfig.json` and never assumed
 or hardcoded, so the next upstream .NET bump is a build that follows the data rather than
@@ -119,18 +202,40 @@ One workflow, two jobs, on a schedule and on demand.
   fail before it was trusted.
 - Only then does the job commit the new pin, bump Skipparr's version, and create the
   release at that commit, so a tag never points at a tree that disagrees with its own
-  asset.
+  asset. The order is verify, selftest, commit, bump, tag, publish, and a failure above any
+  of those lines leaves the pin alone.
 - Release notes name the three versions and the upstream commit behind each, which is also
   how the source offer required by the licence is answered.
 
-The installed build updates itself from the same feed. The portable zip cannot replace its
-own files while running, and its About tab says so rather than pretending.
+The installed build updates itself from the same feed: `latest.yml` on this repository's
+latest release. The portable zip cannot replace its own files while running, and its About
+tab says so rather than pretending.
+
+Nothing in the pipeline is a judgement. Each step is a command whose exit code decides
+whether the next one runs, which is why the selftest exists at all.
+
+## Testing and the gates
+
+- The suite is `node:test`, run by `npm test`, and every module takes its collaborators -
+  the spawn function, the clock, the fetch, the directory root - as arguments. No test
+  launches a service, opens a window, or reaches the network.
+- One test file per module, named after it. A recorded release payload in the test
+  fixtures stands in for GitHub's JSON, and a fake service binary stands in for Radarr.
+- A step's `Verify:` is one command that fails while the work is missing. A step whose
+  `Verify:` already passed before the work existed proves nothing, and is amended before it
+  is recorded.
+- A segment's gate is `node rundown.mjs guard && npm test`. A release's gate is the
+  packaged application's `--selftest`. A gate that cannot decide does not pass.
+- Anything that needs a real port, a real service binary or a real release belongs in the
+  selftest and says so in its step. That is the only place the real binaries run.
 
 ## Licensing and attribution
 
 Radarr, Sonarr and Prowlarr are each GPL-3.0. Skipparr redistributes their binaries, so:
 
-- Skipparr is GPL-3.0, and the repository says so in `LICENSE` and in `package.json`.
+- Skipparr is GPL-3.0, and the repository says so in `LICENSE` and in `package.json`. The
+  `license` field reads MIT today; the licence step of the first phase is what makes this
+  sentence true, and until it lands the contradiction is a defect rather than a decision.
 - Every release carries each upstream's own licence file, unmodified, plus a notices file
   naming the repository, the exact commit and the licence of each bundled program.
 - No upstream binary is patched. What we ship is what they published.
@@ -140,21 +245,6 @@ Radarr, Sonarr and Prowlarr are each GPL-3.0. Skipparr redistributes their binar
   and the installer's first screen each say plainly that Skipparr is not affiliated with,
   endorsed by, or supported by the Radarr, Sonarr or Prowlarr projects.
 
-## Risks and open questions
-
-- **Two of the three assets may be framework-dependent.** The pinned zips are read, not
-  guessed at: the runtime band comes from their `runtimeconfig.json`. If a band is needed,
-  it is bundled and shipped, because a user may have no .NET runtime at all.
-- **An existing install.** A user may already run these services on the default ports. The
-  answer is to detect it and attach to it where that is safe, or to move Skipparr's own
-  ports, and never to fight it for a port or a database.
-- **Unsigned installers.** SmartScreen will warn. Recorded, not hidden.
-- **Memory.** Three services plus three Chromium views is a real resident cost. The About
-  tab reports measured bytes rather than an estimate, and services can keep running when
-  the window closes if the owner prefers that.
-- **The interface is theirs.** An upstream redesign changes our tabs without warning, which
-  is the cost of the choice above and is also why a tab is a view and not a port.
-
 ## Where the record lives
 
 The plan is this document. The record is `node rundown.mjs brief`, and every verb reads the
@@ -163,7 +253,52 @@ show in `.rundown/`, which is local to the clone and is excluded from git by
 committed. A step page carries a title, what it owns, what done means and one `Verify:`
 command; the fold over the log is the only thing that says whether a step is done.
 
+## Risks and open questions
+
+Each of these is a question with a rule and a place the answer lands, not a worry.
+
+- **Two of the three assets may be framework-dependent.** *Cost:* a user with no .NET gets
+  a build whose services do not start. *Rule:* the band is read from the pinned
+  `runtimeconfig.json` and never assumed, and a band that is needed is bundled, because a
+  user may have no runtime at all. *Lands in:* the runtime step, and this section if the
+  answer is that no band is needed.
+- **An existing install.** *Cost:* a user may already run these services on the default
+  ports, and a fight over a port or a database corrupts one of the two. *Rule:* detect,
+  attach where that is safe, otherwise allocate from 17000, and never take a port another
+  process answers on. *Lands in:* the port step.
+- **Unsigned installers.** *Cost:* SmartScreen warns on first run, which is the worst
+  moment for a warning. *Rule:* recorded for the first release and signed from the first
+  release that has a certificate. *Lands in:* this section, until a decision moves it.
+- **Memory.** *Cost:* three services plus up to three Chromium views is a real resident
+  cost on an 8 GB machine. *Rule:* About reports measured bytes rather than an estimate,
+  views are created on first activation, and closing the window can leave the services
+  running. *Lands in:* the tab step.
+- **The interface is theirs.** *Cost:* an upstream redesign changes our tabs without
+  warning. *Rule:* that is the price of the choice above, and it is why a tab is a view and
+  not a port. *Lands in:* nothing; this one is accepted.
+- **Electron is a Chromium with CVEs.** *Cost:* a pinned Electron is a pinned browser.
+  *Rule:* Electron is bumped on a monthly cadence whether or not an upstream moved, and a
+  published remote-code-execution CVE is a release of its own. *Lands in:* the Electron
+  pin step and the release workflow.
+- **The log tail renders what the services print.** *Cost:* a service may print an API key,
+  a password or an indexer URL, and the tail would put it in the window. *Rule:* keys and
+  password fields are redacted before display, and the tail reads a file rather than
+  becoming a second log sink. *Lands in:* the log step.
+- **An upstream .NET band this tree does not ship.** *Cost:* the watcher publishes a build
+  whose services cannot start on a machine without that band. *Rule:* a band the runtime
+  step cannot account for fails the release job instead of shipping. *Lands in:* the
+  release workflow.
+- **Open: per-user or per-machine install.** *Default until decided:* per-user, no UAC,
+  because the data already lives under `%LOCALAPPDATA%`. *Lands in:* the packaging step.
+- **Open: an unreachable download client in the wizard.** *Default until decided:* save
+  what was answered, skip that one provisioning call, and let the wiring screen say which
+  call is outstanding. *Lands in:* the wiring step.
+
 ## Roadmap
+
+The phases are a dependency order, not a priority list: a phase's gate passes before the
+next phase's first step starts. The one exception is the watcher, which needs only the
+first phase's pin and the fifth phase's command, so it can run while the middle is worked.
 
 ### Phase 1: Foundation and the upstream pin
 
@@ -177,6 +312,10 @@ the vendor layout, and the licence the redistribution requires.
 - The pinned zips extract into vendor in the layout the supervisor reads
 - The repository is GPL-3.0 in LICENSE and package.json, and CI runs the suite on every push
 
+Out of scope: spawning a service, any HTTP call, and the window. The recorded payload is
+the only release JSON this phase reads, and `vendor/` is the only thing it writes that git
+ignores.
+
 ### Phase 2: One service, owned
 
 One real service, started and stopped by us, on a port we chose, with a data directory we
@@ -188,6 +327,9 @@ own, answering a health check we did not invent.
 - Stopping a service takes its children with it, and a crash becomes a status line
 - system status is read for version and health, so the shell never states a version it guessed
 - The supervisor is proven against a fake service binary, with no network and no window
+
+Out of scope: the window, provisioning, and the other two services' own behaviour. Radarr
+proves the supervisor, and the two that follow are configuration once it is proven.
 
 ### Phase 3: The window
 
@@ -202,6 +344,9 @@ lifecycle that leaves nothing running behind it.
 - Single-instance lock, tray, start at login, and a quit that stops every child
 - First run is a wizard: media root, download client, then provisioning
 
+Out of scope: provisioning itself, packaging, and the updater. Our chrome gets no design
+system: a tab that shows the service's own page correctly is the whole goal of the phase.
+
 ### Phase 4: Wiring the three together
 
 The reason this is one product and not three installers: a person adds an indexer once,
@@ -212,6 +357,10 @@ points at a download client once, and the three agree with each other.
 - Radarr and Sonarr are pointed at the download client the wizard configured
 - A wiring screen reads all three configurations back, which is the proof the chain is real
 
+Out of scope: settings screens of our own beyond the wizard's three answers, and any retry
+beyond running the wiring again. A half-built chain is reported by the readback, not hidden
+by a retry loop.
+
 ### Phase 5: Package and self-update
 
 The tree a user downloads, the gate that decides it may be downloaded, and the updater
@@ -221,6 +370,10 @@ that replaces it next time.
 - One command produces the NSIS installer and the portable zip from the same tree
 - The packaged app passes selftest: three services, versions equal to the pin, no window
 - The installed app checks its own latest release and restarts into it
+
+Out of scope: code signing, delta patches, an updater for the portable zip, and any
+installer telemetry. The portable zip says it cannot update itself, and that is the answer
+rather than a gap.
 
 ### Phase 6: The upstream watcher
 
@@ -233,6 +386,9 @@ release happens while nobody is looking.
 - The release notes name the three versions and the source commit behind each
 - A local dry run prints the artefact names and publishes nothing
 
+Out of scope: shipping a feature of our own down this path - a minor bump is a person's
+call - and watching anything but the three release feeds.
+
 ### Phase 7: Hardening and docs
 
 What a driver for other people needs that a driver for one person does not.
@@ -242,6 +398,5 @@ What a driver for other people needs that a driver for one person does not.
 - README is the tour, THIRD-PARTY-NOTICES names sources and commits, and the notices are exact
 - A hand-pin procedure: move one app to a chosen version and prove the build
 
-
-
-
+Out of scope: any new capability. This phase hardens and documents what exists, and a
+finding that needs a feature becomes a step in the phase that owns it.
