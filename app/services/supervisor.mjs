@@ -44,6 +44,28 @@ export function dataArgument(dir) {
 /** `setTimeout` as a seam: a test hands its own, so a deadline becomes an argument too. */
 const SLEEP = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** A timer that must not hold the process open: a deadline nobody is waiting for cannot outlive it. */
+const LATER = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref());
+
+/**
+ * Ends a process and everything it spawned.
+ *
+ * A Servarr service is not one process: it starts children of its own, and a kill that reaches
+ * only the one this module holds leaves a service holding the port and the database after the
+ * window says it stopped. `taskkill /T` is how Windows ends a tree, which is the platform this
+ * product ships to; a test hands in its own and never starts one.
+ */
+const KILL_TREE = (pid) =>
+  new Promise((resolve) => {
+    const killer = spawnProcess('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+
+    killer.once('exit', (code) => resolve(code));
+    killer.once('error', () => resolve(null));
+  });
+
 /**
  * One service, started from its pinned exe against a data directory this product owns.
  *
@@ -61,8 +83,10 @@ export function createSupervisor({
   spawn = spawnProcess,
   sleep = SLEEP,
   now = Date.now,
+  killTree = KILL_TREE,
   deadlineMs = 90_000,
   intervalMs = 500,
+  stopMs = 15_000,
   tail = TAIL,
 }) {
   if (typeof exe !== 'string' || exe === '') {
@@ -77,6 +101,7 @@ export function createSupervisor({
 
   const state = { state: 'idle', pid: null, code: null, since: null };
   let child = null;
+  let live = null;
   let lines = [];
 
   /** Keeps the tail of one stream, line by line, so a failure can quote the child's own words. */
@@ -152,15 +177,13 @@ export function createSupervisor({
     return { ok: false, problem: `did not answer ping on port ${port} within ${deadlineMs}ms` };
   }
 
-  /** A failed start leaves no process behind: the child goes first, the record second. */
-  function endChild() {
-    if (child === null) return;
+  /** A failed start leaves no process behind, children included: the tree goes before the record. */
+  async function endChild() {
+    const ending = live;
+    if (ending === null || ending.ended !== null) return;
 
-    try {
-      child.kill();
-    } catch {
-      // A child that already exited refuses the kill, which is the outcome asked for anyway.
-    }
+    ending.asked = true;
+    await killTree(ending.child.pid);
   }
 
   /**
@@ -199,18 +222,34 @@ export function createSupervisor({
     state.pid = child.pid ?? null;
     watch(child.stdout);
     watch(child.stderr);
+
+    let settle;
+    const exit = new Promise((resolve) => {
+      settle = resolve;
+    });
+    const ending = { child, exit, asked: false, ended: null };
+    live = ending;
+
     child.once('error', (error) => {
       life.error = error;
     });
     child.once('exit', (code, signal) => {
       life.exit = { code, signal };
       state.code = code ?? null;
+      ending.ended = { code: code ?? null, signal: signal ?? null };
+      settle(ending.ended);
+
+      // An exit nobody asked for is a crash, and it keeps the code and the log that say why.
+      if (!ending.asked && state.state === 'running') {
+        state.state = 'crashed';
+        state.since = now();
+      }
     });
 
     const answer = await untilAnswered(life);
 
     if (!answer.ok) {
-      endChild();
+      await endChild();
       state.state = 'failed';
       throw new SupervisorError(exe, answer.problem, {
         code: answer.code ?? null,
@@ -223,5 +262,41 @@ export function createSupervisor({
     return status();
   }
 
-  return { service, start, status };
+  /**
+   * Stops the service: the tree first, then the exit, and the code it reported.
+   *
+   * The exit is awaited rather than assumed, because a stop that returns before the process is
+   * gone is a stop that lets the next start open a database the last one still holds. A process
+   * that refuses to die within the deadline is a refusal rather than a green status: something
+   * still owns the port, and saying otherwise would be the lie a blank tab comes from.
+   */
+  async function stop() {
+    const ending = live;
+
+    if (ending === null || ending.ended !== null) {
+      state.state = 'stopped';
+      state.since = now();
+      return status();
+    }
+
+    if (!ending.asked) {
+      ending.asked = true;
+      await killTree(ending.child.pid);
+    }
+
+    const exited = await Promise.race([ending.exit, LATER(stopMs).then(() => null)]);
+    if (exited === null) {
+      throw new SupervisorError(
+        `${service} (pid ${ending.child.pid})`,
+        `did not exit within ${stopMs}ms after its tree was killed`,
+      );
+    }
+
+    state.state = 'stopped';
+    state.code = exited.code;
+    state.since = now();
+    return status();
+  }
+
+  return { service, start, stop, status };
 }

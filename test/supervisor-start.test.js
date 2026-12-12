@@ -20,6 +20,7 @@ const PORT = 7878;
 function fakeSpawn() {
   const calls = [];
   const children = [];
+  const killed = [];
 
   const spawn = (exe, args, options) => {
     const child = new EventEmitter();
@@ -37,7 +38,12 @@ function fakeSpawn() {
     return child;
   };
 
-  return { spawn, calls, children };
+  const killTree = async (pid) => {
+    killed.push(pid);
+    return 0;
+  };
+
+  return { spawn, killTree, calls, children, killed };
 }
 
 /** A clock a test winds: every `sleep` moves `now` on, so a deadline is reached without waiting. */
@@ -82,6 +88,7 @@ function subject(overrides = {}) {
     spawn: fakes.spawn,
     sleep: fakes.sleep,
     now: fakes.now,
+    killTree: fakes.killTree,
     deadlineMs: 2000,
     intervalMs: 500,
     ...overrides,
@@ -123,7 +130,7 @@ test('a start resolves only after the service answered its own ping', async () =
 });
 
 test('a service that never answers is a start failure carrying its log tail', async () => {
-  const { supervisor, children } = subject({ ping: refusing });
+  const { supervisor, children, killed } = subject({ ping: refusing });
 
   const starting = supervisor.start();
   children[0].stdout.emit('data', '2026-12-12 00:00:00.0|Info|Bootstrap|Starting Radarr\n');
@@ -139,7 +146,8 @@ test('a service that never answers is a start failure carrying its log tail', as
     return true;
   });
 
-  assert.equal(children[0].kills, 1, 'a start that failed leaves no process behind');
+  assert.deepEqual(killed, [4000], 'a start that failed leaves no process tree behind');
+  assert.equal(children[0].kills, 0, 'the tree is what is killed, not the one handle we hold');
   assert.equal(supervisor.status().state, 'failed');
   assert.equal(supervisor.status().tail.length, 2, 'the tail outlives the failure');
 });
