@@ -126,7 +126,9 @@ to this document first.
   choice is written to `config.xml` and remembered, so a restart reuses it.
 - **`config.xml` is seeded once.** `BindAddress=127.0.0.1`, `Port`, `ApiKey` (32 lowercase
   hex), `LaunchBrowser=False`, `UpdateMechanism=External`, `AnalyticsEnabled=False`. An
-  existing file is read, never rewritten.
+  existing file is read, never rewritten. Measured on 2026-12-12 against the pinned Radarr:
+  every key but `UpdateMechanism` survives the first start, and the build rewrites that one
+  to `BuiltIn`, so the seeded value states the intent and enforces nothing on its own.
 - **Health is the service's own answer.** `/ping` returning 200 and `{"status":"OK"}`; the
   version and the health detail come from `/api/vN/system/status` - v3 on Radarr and
   Sonarr, v1 on Prowlarr.
@@ -148,17 +150,27 @@ Where this document commits to a behaviour and the binary is the authority, the 
 needs the answer reads it from the pinned asset rather than guessing, and a disagreement
 changes this section instead of being worked around:
 
-- The argument or environment variable that moves a service's data directory, read from the
-  `--help` of the pinned build.
+- The argument or environment variable that moves a service's data directory. Read on
+  2026-12-12 from the pinned Radarr and its own bytes: `/data=<dir>` on Windows, which
+  `Radarr.Host` lists as the switch `data` beside `nobrowser`, and no environment variable
+  does the same job. A throwaway start with that argument wrote its `config.xml` into the
+  named directory and left `%APPDATA%\Radarr` empty, so the directory we hand over is the one
+  the service reads and writes.
 - The runtime band each asset needs, read from its own `runtimeconfig.json`. Read on
   2026-12-12 from the pinned assets: all three are self-contained, so no band is bundled for
   them. An upstream that ships a framework-dependent asset is read the same way, and the
   answer changes this line.
-- Whether an API key written into `config.xml` is accepted on the first start.
+- Whether an API key written into `config.xml` is accepted on the first start. Read on
+  2026-12-12 from the pinned Radarr: yes. A 32-hex key seeded into a fresh directory answered
+  `/api/v3/system/status` with `version=7.0.3.10918`, and the same call without a key
+  answered `401`, so the key is the only thing standing between a tab and the API.
 - Prowlarr's application schema, and whether `syncLevel` `fullSync` is what makes an indexer
   land in Radarr and Sonarr without a manual sync.
 - Whether a throwaway start on an allocated port leaves a database behind that a later
-  start refuses.
+  start refuses. Read on 2026-12-12 from the pinned Radarr: it leaves `radarr.db`, `-shm`,
+  `-wal` and `logs.db`, and a second start on that directory came up in a second and answered
+  with the same key, so a leftover database is not a refusal - which is also what makes
+  attaching to an existing directory safe.
 
 ## The pin
 
@@ -221,9 +233,13 @@ whether the next one runs, which is why the selftest exists at all.
 
 - The suite is `node:test`, run by `npm test`, and every module takes its collaborators -
   the spawn function, the clock, the fetch, the directory root - as arguments. No test
-  launches a service, opens a window, or reaches the network.
-- One test file per module, named after it. A recorded release payload in the test
-  fixtures stands in for GitHub's JSON, and a fake service binary stands in for Radarr.
+  launches a real service, opens a window, or reaches the network; the fake service binary
+  binds loopback and nothing else, and does nothing at all unless it is handed a data
+  directory, because `npm test` loads it as a test file too.
+- One test file per module, named after it; a module whose lifecycle outgrew one file keeps
+  one file per behaviour, named the same way (`supervisor-start`, `supervisor-stop`). A
+  recorded release payload in the test fixtures stands in for GitHub's JSON, and a fake
+  service binary stands in for Radarr.
 - A step's `Verify:` is one command that fails while the work is missing. A step whose
   `Verify:` already passed before the work existed proves nothing, and is amended before it
   is recorded.
@@ -299,6 +315,12 @@ Each of these is a question with a rule and a place the answer lands, not a worr
 - **Open: an unreachable download client in the wizard.** *Default until decided:* save
   what was answered, skip that one provisioning call, and let the wiring screen say which
   call is outstanding. *Lands in:* the wiring step.
+- **Open: a service that updates itself.** *Cost:* the pinned build rewrites
+  `UpdateMechanism=BuiltIn` whatever `config.xml` seeds, so a pinned Radarr can offer - and
+  through its own installer, install - a version this repository did not pin, which is the
+  one thing the pin exists to prevent. *Default until decided:* seed `External`, and let the
+  release selftest compare the running version to the pin so a self-update fails the gate
+  instead of shipping. *Lands in:* the update step.
 
 ## Roadmap
 
