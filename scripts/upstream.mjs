@@ -1,0 +1,229 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+/**
+ * The pin, and the reader that refuses a half-written one.
+ *
+ * `upstream.json` is the only place an upstream version lives: three services, the exact
+ * Windows archive each one ships, the digest of those bytes, and the commit the release was
+ * cut from. Nothing here reaches the network - the recorded payload in `test/fixtures/` is
+ * what proves the parser, and `scripts/fetch.mjs` is what hashes real bytes against the pin.
+ */
+
+/** The three services this product ships, in the order the pin names them. */
+export const SERVICES = ['radarr', 'sonarr', 'prowlarr'];
+
+const GENERATED = /^\d{4}-\d{2}-\d{2}$/;
+const REPO = /^[\w.-]+\/[\w.-]+$/;
+const VERSION = /^\d+\.\d+\.\d+\.\d+$/;
+const ASSET = /\.zip$/;
+const SHA256 = /^[0-9a-f]{64}$/;
+const COMMIT = /^[0-9a-f]{40}$/;
+
+/** What each field of a pinned app must look like, and what to say when it does not. */
+const RULES = [
+  ['repo', REPO, 'is not an "owner/name" repository'],
+  ['version', VERSION, 'is not four dotted numbers'],
+  ['asset', ASSET, 'is not a .zip archive'],
+  ['sha256', SHA256, 'is not 64 lowercase hex characters'],
+  ['commit', COMMIT, 'is not a 40 character commit'],
+];
+
+/**
+ * A refusal, named by the field that earned it, so a message reads
+ * `radarr: sha256 is missing` rather than `invalid pin`.
+ */
+export class PinError extends Error {
+  constructor(field, problem) {
+    super(`${field} ${problem}`);
+    this.name = 'PinError';
+    this.field = field;
+  }
+}
+
+/** One pinned app, or a refusal naming the field that is short. */
+function validateApp(service, app) {
+  if (!app || typeof app !== 'object' || Array.isArray(app)) {
+    throw new PinError(`${service}`, 'is not an object');
+  }
+
+  for (const [key, pattern, problem] of RULES) {
+    const value = app[key];
+    if (typeof value !== 'string' || value === '') {
+      throw new PinError(`${service}: ${key}`, 'is missing');
+    }
+    if (!pattern.test(value)) {
+      throw new PinError(`${service}: ${key}`, `${problem} (${value})`);
+    }
+  }
+
+  // The asset is the archive of this version, so the version has to be in its name. A pin
+  // whose asset belongs to the previous release downloads the wrong bytes under the right
+  // digest, which is worse than refusing.
+  if (!app.asset.includes(app.version)) {
+    throw new PinError(`${service}: asset`, `does not name version ${app.version} (${app.asset})`);
+  }
+}
+
+/**
+ * Validate a pin object already in memory, and return it. The three services must all be
+ * there and nothing else may be: a fourth app is a pin written against a different product.
+ */
+export function validatePin(pin) {
+  if (!pin || typeof pin !== 'object' || Array.isArray(pin)) {
+    throw new PinError('upstream.json', 'is not an object');
+  }
+  if (typeof pin.generated !== 'string' || !GENERATED.test(pin.generated)) {
+    throw new PinError('generated', 'is not a YYYY-MM-DD date');
+  }
+
+  const apps = pin.apps;
+  if (!apps || typeof apps !== 'object' || Array.isArray(apps)) {
+    throw new PinError('apps', 'is missing');
+  }
+
+  for (const service of SERVICES) {
+    if (!(service in apps)) throw new PinError(`apps.${service}`, 'is missing');
+  }
+  for (const service of Object.keys(apps)) {
+    if (!SERVICES.includes(service)) {
+      throw new PinError(`apps.${service}`, 'is not one of the three services');
+    }
+  }
+
+  for (const service of SERVICES) validateApp(service, apps[service]);
+
+  return pin;
+}
+
+/** Read `upstream.json` - a path or a file URL - and refuse it if any pin is short. */
+export function readPin(file) {
+  const text = readFileSync(file, 'utf8');
+
+  let pin;
+  try {
+    pin = JSON.parse(text);
+  } catch (error) {
+    throw new PinError('upstream.json', `is not JSON (${error.message})`);
+  }
+
+  return validatePin(pin);
+}
+
+/**
+ * The Windows x64 archive among a release's assets.
+ *
+ * The platform token is not decoration: all three feeds also publish a macOS x64 zip and a
+ * Windows x86 zip, so "the .zip with x64 in its name" is two assets, not one. A feed that
+ * offers more than one candidate is a refusal, because the build must not guess.
+ */
+export function pickWindowsAsset(assets) {
+  if (!Array.isArray(assets)) throw new PinError('assets', 'is missing');
+
+  const zips = assets.filter(
+    (asset) => typeof asset?.name === 'string' && ASSET.test(asset.name),
+  );
+  const windows = zips.filter(
+    (asset) =>
+      /(windows|win-)/.test(asset.name) &&
+      asset.name.includes('x64') &&
+      !asset.name.includes('installer'),
+  );
+
+  if (windows.length === 1) return windows[0];
+
+  const seen = (list) => list.map((asset) => asset.name).join(', ') || 'no zip at all';
+  if (windows.length === 0) {
+    throw new PinError('assets', `hold no Windows x64 .zip (saw ${seen(zips)})`);
+  }
+  throw new PinError('assets', `hold more than one Windows x64 .zip (${seen(windows)})`);
+}
+
+/** The bare sha256 out of GitHub's `sha256:<hex>` asset digest, or a refusal. */
+export function digestToSha256(digest) {
+  if (typeof digest !== 'string' || digest === '') {
+    throw new PinError('digest', 'is missing, so the asset was never hashed');
+  }
+
+  const [algorithm, value] = digest.split(':');
+  if (algorithm !== 'sha256') {
+    throw new PinError('digest', `is ${algorithm}, not sha256`);
+  }
+  if (typeof value !== 'string' || !SHA256.test(value)) {
+    throw new PinError('digest', `is not 64 lowercase hex characters (${digest})`);
+  }
+
+  return value;
+}
+
+/**
+ * One release payload, as GitHub returns it, into the four facts a payload can prove:
+ * version, asset, digest and commit. The repository is the caller's, because the payload
+ * only carries URLs, and `generated` comes from the writer's clock.
+ */
+export function parseRelease(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new PinError('release', 'is not an object');
+  }
+
+  const tag = payload.tag_name;
+  if (typeof tag !== 'string' || tag === '') throw new PinError('tag_name', 'is missing');
+  const version = tag.replace(/^v/, '');
+  if (!VERSION.test(version)) {
+    throw new PinError('tag_name', `is not four dotted numbers (${tag})`);
+  }
+
+  const commit = payload.target_commitish;
+  if (typeof commit !== 'string' || !COMMIT.test(commit)) {
+    throw new PinError('target_commitish', `is not a 40 character commit (${commit})`);
+  }
+
+  const asset = pickWindowsAsset(payload.assets);
+
+  return {
+    version,
+    asset: asset.name,
+    sha256: digestToSha256(asset.digest),
+    commit,
+  };
+}
+
+/** A whole pin entry for one service, from a payload and the repository that published it. */
+export function pinFromRelease(repo, payload) {
+  if (typeof repo !== 'string' || !REPO.test(repo)) {
+    throw new PinError('repo', `is not an "owner/name" repository (${repo})`);
+  }
+
+  return { repo, ...parseRelease(payload) };
+}
+
+/** The CLI: `node scripts/upstream.mjs` prints the pin, `--check` is the exit code. */
+function main(argv) {
+  const check = argv.includes('--check');
+  const file = fileURLToPath(new URL('../upstream.json', import.meta.url));
+
+  try {
+    const pin = readPin(file);
+
+    if (check) {
+      console.log(`ok - ${SERVICES.length} pins, generated ${pin.generated}`);
+      return;
+    }
+
+    for (const service of SERVICES) {
+      const app = pin.apps[service];
+      console.log(`${service.padEnd(9)}${app.version.padEnd(15)}${app.repo.padEnd(18)}${app.asset}`);
+      console.log(`${''.padEnd(9)}sha256 ${app.sha256}`);
+      console.log(`${''.padEnd(9)}commit ${app.commit}`);
+    }
+    console.log(`\n${SERVICES.length} pins, generated ${pin.generated}`);
+  } catch (error) {
+    if (!(error instanceof PinError)) throw error;
+    console.error(`refused: ${error.message}`);
+    process.exit(1);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv.slice(2));
+}

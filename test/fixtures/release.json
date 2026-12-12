@@ -1,0 +1,98 @@
+{
+  "tag_name": "v7.0.3.10918",
+  "name": "7.0.3.10918",
+  "target_commitish": "af772b051ac27a0615c7f8b7f78622b6dc183be0",
+  "published_at": "2026-11-16T01:40:22Z",
+  "assets": [
+    {
+      "name": "Radarr.master.7.0.3.10918.freebsd-core-x64.tar.gz",
+      "size": 105391166,
+      "digest": "sha256:4b7260513bf842beaa13cd556d3660707e94cf98c3d6619b75641af1e972bc86",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.freebsd-core-x64.tar.gz"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.linux-core-arm.tar.gz",
+      "size": 107374869,
+      "digest": "sha256:61e8cb7f8c0d9051cdbb7649cfb05f10f025869cf08b61544be8fbc97ed365dd",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.linux-core-arm.tar.gz"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.linux-core-arm64.tar.gz",
+      "size": 110509237,
+      "digest": "sha256:79c97999edd13bd34ee0f2cdb82de659f09daffda3be7548e07aedda56204538",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.linux-core-arm64.tar.gz"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.linux-core-x64.tar.gz",
+      "size": 115993618,
+      "digest": "sha256:1737e72150ea991c8f224fcf529c419b7e6c567ba672cbf27a61f11c9a51fe8e",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.linux-core-x64.tar.gz"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.linux-musl-core-arm.tar.gz",
+      "size": 107922505,
+      "digest": "sha256:ca236581cc39a8ce7da8342a57ac52ed7bd6982e845fbc3db4f35c0ca09fb14e",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.linux-musl-core-arm.tar.gz"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.linux-musl-core-arm64.tar.gz",
+      "size": 110187868,
+      "digest": "sha256:26eabc13de4b6179bbe0831992799e4d868ef3eb5f9503ea070fb5845054fdff",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.linux-musl-core-arm64.tar.gz"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.linux-musl-core-x64.tar.gz",
+      "size": 115707375,
+      "digest": "sha256:14a1dc7737dd57955f1136a3fc90e0735f48c5eda7823ecb59eb00b5a9f8ecc7",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.linux-musl-core-x64.tar.gz"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.osx-app-core-arm64.zip",
+      "size": 70254421,
+      "digest": "sha256:11eb85253a96940fc34c112ec609f3df6f12c7f4b82530ad30c85eb4ef2368d9",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.osx-app-core-arm64.zip"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.osx-app-core-x64.zip",
+      "size": 73364406,
+      "digest": "sha256:3316b448fd96c541b2e42448ed28df80ebc73b6d504e0d89e7845bffcef03178",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.osx-app-core-x64.zip"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.osx-core-arm64.tar.gz",
+      "size": 106330222,
+      "digest": "sha256:e77f93c2e29a94703c727dca3c1dd98bb26c5f53ba5737d3f89100f96ea08fac",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.osx-core-arm64.tar.gz"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.osx-core-x64.tar.gz",
+      "size": 111690367,
+      "digest": "sha256:a971ed071ed0348e364c5086bb8ff517aa3789c4cc13afe1cc1005406d4c4077",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.osx-core-x64.tar.gz"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.windows-core-x64-installer.exe",
+      "size": 67646711,
+      "digest": "sha256:f08ef1ff80caf19865c8b0ab243d966f8a54cfd13b9dcc3c1f8b4c52f3b31cc8",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.windows-core-x64-installer.exe"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.windows-core-x64.zip",
+      "size": 129863635,
+      "digest": "sha256:a43f1775e80da6c27fea11cd94d74fcb87a655c60f30878718900b912486b6af",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.windows-core-x64.zip"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.windows-core-x86-installer.exe",
+      "size": 63599777,
+      "digest": "sha256:5b8d774a8d3f070e79ee6121aa45da77fb33b4aa57562bfecb446c92e04ec7b4",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.windows-core-x86-installer.exe"
+    },
+    {
+      "name": "Radarr.master.7.0.3.10918.windows-core-x86.zip",
+      "size": 121993811,
+      "digest": "sha256:d2a55858008b812659732aef2000eba839d7e9ce6e4bd3bd7e97bcb88e5617d0",
+      "browser_download_url": "https://github.com/Radarr/Radarr/releases/download/v7.0.3.10918/Radarr.master.7.0.3.10918.windows-core-x86.zip"
+    }
+  ]
+}
