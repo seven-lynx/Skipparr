@@ -231,14 +231,15 @@ whether the next one runs, which is why the selftest exists at all.
   packaged application's `--selftest`. A gate that cannot decide does not pass.
 - Anything that needs a real port, a real service binary or a real release belongs in the
   selftest and says so in its step. That is the only place the real binaries run.
+- `.github/workflows/test.yml` runs `npm test` on every push and pull request, on a Windows
+  runner, so a red suite is known before it merges.
 
 ## Licensing and attribution
 
 Radarr, Sonarr and Prowlarr are each GPL-3.0. Skipparr redistributes their binaries, so:
 
-- Skipparr is GPL-3.0, and the repository says so in `LICENSE` and in `package.json`. The
-  `license` field reads MIT today; the licence step of the first phase is what makes this
-  sentence true, and until it lands the contradiction is a defect rather than a decision.
+- Skipparr is GPL-3.0: `LICENSE` carries the text, `package.json` says `GPL-3.0-only`, and
+  `test/licence.test.js` reads both so the field cannot drift back to MIT.
 - Every release carries each upstream's own licence file, unmodified, plus a notices file
   naming the repository, the exact commit and the licence of each bundled program.
 - No upstream binary is patched. What we ship is what they published.
