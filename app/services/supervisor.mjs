@@ -44,8 +44,23 @@ export function dataArgument(dir) {
 /** `setTimeout` as a seam: a test hands its own, so a deadline becomes an argument too. */
 const SLEEP = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A timer that must not hold the process open: a deadline nobody is waiting for cannot outlive it. */
-const LATER = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref());
+/**
+ * A deadline that keeps the loop alive until it is settled, and stops keeping it alive after.
+ *
+ * An unref'd timer is the wrong tool here and was measured to be wrong: a stop waiting on one
+ * has nothing else holding the loop open, so Node exits with the promise still pending instead
+ * of reaching the deadline - a red suite on Node 22, and the last thing a stop should do. A
+ * timer that is cleared is what lets a fast stop return without waiting out a deadline it
+ * already beat.
+ */
+function deadline(ms) {
+  let timer;
+  const promise = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+
+  return { promise, cancel: () => clearTimeout(timer) };
+}
 
 /**
  * Ends a process and everything it spawned.
@@ -287,7 +302,10 @@ export function createSupervisor({
       await killTree(ending.child.pid);
     }
 
-    const exited = await Promise.race([ending.exit, LATER(stopMs).then(() => null)]);
+    const guard = deadline(stopMs);
+    const exited = await Promise.race([ending.exit, guard.promise]);
+    guard.cancel();
+
     if (exited === null) {
       throw new SupervisorError(
         `${service} (pid ${ending.child.pid})`,
