@@ -150,7 +150,10 @@ changes this section instead of being worked around:
 
 - The argument or environment variable that moves a service's data directory, read from the
   `--help` of the pinned build.
-- The runtime band each asset needs, read from its own `runtimeconfig.json`.
+- The runtime band each asset needs, read from its own `runtimeconfig.json`. Read on
+  2026-12-12 from the pinned assets: all three are self-contained, so no band is bundled for
+  them. An upstream that ships a framework-dependent asset is read the same way, and the
+  answer changes this line.
 - Whether an API key written into `config.xml` is accepted on the first start.
 - Prowlarr's application schema, and whether `syncLevel` `fullSync` is what makes an indexer
   land in Radarr and Sonarr without a manual sync.
@@ -257,11 +260,13 @@ command; the fold over the log is the only thing that says whether a step is don
 
 Each of these is a question with a rule and a place the answer lands, not a worry.
 
-- **Two of the three assets may be framework-dependent.** *Cost:* a user with no .NET gets
-  a build whose services do not start. *Rule:* the band is read from the pinned
+- **A framework-dependent asset would need a bundled .NET band.** *Cost:* a user with no
+  .NET gets a build whose services do not start. *Rule:* the band is read from the pinned
   `runtimeconfig.json` and never assumed, and a band that is needed is bundled, because a
-  user may have no runtime at all. *Lands in:* the runtime step, and this section if the
-  answer is that no band is needed.
+  user may have no runtime at all. *Answer:* all three assets on the current pin are
+  self-contained - their configs list `includedFrameworks` and no `frameworks` - so nothing
+  is bundled, and `test/runtime.test.js` reads the recorded configs so a change is a red
+  suite rather than a silent one. *Lands in:* the runtime step.
 - **An existing install.** *Cost:* a user may already run these services on the default
   ports, and a fight over a port or a database corrupts one of the two. *Rule:* detect,
   attach where that is safe, otherwise allocate from 17000, and never take a port another

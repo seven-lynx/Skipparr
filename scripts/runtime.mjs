@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /**
@@ -11,6 +11,11 @@ import { pathToFileURL } from 'node:url';
  * fact about this project and cannot be written down here: it is a fact about the bytes that
  * are pinned today, so it is read from them. An upstream .NET bump then changes the data the
  * build acts on rather than becoming a build that breaks quietly.
+ *
+ * One archive carries more than one config - `Radarr.Console`, `ServiceInstall` and
+ * `ServiceUninstall` each ship their own beside the service's - so the band is the one named
+ * after the executable the supervisor starts, and "whichever config came first" is a guess
+ * this module does not make.
  *
  * Nothing here reaches the network and nothing writes: the module takes a directory - an
  * extracted asset - and answers with the band, or with `null` when there is none to bundle.
@@ -31,13 +36,15 @@ export class RuntimeError extends Error {
 const CONFIG = /\.runtimeconfig\.json$/i;
 
 /**
- * The one `*.runtimeconfig.json` an extracted asset carries, or `null` when it carries none.
+ * The `*.runtimeconfig.json` belonging to one executable in an extracted asset.
  *
- * One, not "the first": two configs in one directory means the band is a choice, and the
- * build must not choose. A native binary ships no config at all, which is not an error - it
- * is the same answer as self-contained, a band nothing has to bundle.
+ * By name, never by order: the pinned archives carry four configs each, and the three that do
+ * not belong to the service - its console host and its two installer hosts - describe programs
+ * nobody in this product starts. A config that is missing while the directory holds others is
+ * a refusal rather than "self-contained", because that answer would bundle nothing and let the
+ * service fail on a machine without the runtime.
  */
-export function runtimeConfigIn(dir) {
+export function runtimeConfigIn(dir, exe) {
   let names;
   try {
     names = readdirSync(dir);
@@ -45,14 +52,18 @@ export function runtimeConfigIn(dir) {
     throw new RuntimeError(dir, `cannot be read (${error.code ?? error.message})`);
   }
 
-  const found = names.filter((name) => CONFIG.test(name)).sort();
+  const assembly = basename(exe).replace(/\.exe$/i, '');
+  const wanted = `${assembly}.runtimeconfig.json`.toLowerCase();
+  const configs = names.filter((name) => CONFIG.test(name)).sort();
+  const found = configs.find((name) => name.toLowerCase() === wanted);
 
-  if (found.length === 0) return null;
-  if (found.length > 1) {
-    throw new RuntimeError('runtimeconfig', `holds ${found.length} configs (${found.join(', ')}), so the band is ambiguous`);
-  }
+  if (found !== undefined) return join(dir, found);
+  if (configs.length === 0) return null;
 
-  return join(dir, found[0]);
+  throw new RuntimeError(
+    'runtimeconfig',
+    `holds ${configs.length} configs (${configs.join(', ')}) and none is ${assembly}.runtimeconfig.json`,
+  );
 }
 
 /**
@@ -94,9 +105,9 @@ export function bandOf(config, where = 'runtimeconfig.json') {
   return { name, version };
 }
 
-/** The band an extracted asset needs, from the config it carries, or `null` for none. */
-export function readBand(dir) {
-  const file = runtimeConfigIn(dir);
+/** The band an extracted asset's executable needs, from the config beside it, or `null`. */
+export function readBand(dir, exe) {
+  const file = runtimeConfigIn(dir, exe);
   if (file === null) return null;
 
   const name = basename(file);
@@ -110,19 +121,24 @@ export function readBand(dir) {
   return bandOf(config, name);
 }
 
-/** The CLI: `node scripts/runtime.mjs <extracted dir>...`, one band per directory. */
+/** The band for an executable by path - the shape the extractor hands the supervisor. */
+export function readBandFor(exePath) {
+  return readBand(dirname(exePath), basename(exePath));
+}
+
+/** The CLI: `node scripts/runtime.mjs <exe>...`, the band each extracted executable asks for. */
 function main(argv) {
   if (argv.length === 0) {
-    console.error('usage: node scripts/runtime.mjs <extracted dir>...');
+    console.error('usage: node scripts/runtime.mjs <exe>...');
     process.exit(2);
   }
 
   let refused = false;
-  for (const dir of argv) {
+  for (const exe of argv) {
     try {
-      const band = readBand(dir);
+      const band = readBandFor(exe);
       const says = band === null ? 'self-contained' : `${band.name} ${band.version}`;
-      console.log(`${basename(dir).padEnd(10)}${says}`);
+      console.log(`${basename(exe).padEnd(14)}${says}`);
     } catch (error) {
       if (!(error instanceof RuntimeError)) throw error;
       console.error(`refused: ${error.message}`);
