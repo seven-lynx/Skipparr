@@ -13,6 +13,17 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 /** The three services this product ships, in the order the pin names them. */
 export const SERVICES = ['radarr', 'sonarr', 'prowlarr'];
 
+/**
+ * The executable each service's archive carries at its own root, which is where the
+ * supervisor will read it. Data rather than a guess at `${service}.exe`: the archive is the
+ * authority, and it spells the name as its maintainers do.
+ */
+export const EXECUTABLES = Object.freeze({
+  radarr: 'Radarr.exe',
+  sonarr: 'Sonarr.exe',
+  prowlarr: 'Prowlarr.exe',
+});
+
 const GENERATED = /^\d{4}-\d{2}-\d{2}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const VERSION = /^\d+\.\d+\.\d+\.\d+$/;
