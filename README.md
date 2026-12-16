@@ -4,3 +4,9 @@ Skipparr is a Windows desktop application that bundles three server applications
 
 The plan is `docs/plan.md`. The record is `node rundown.mjs brief`, and every verb reads
 the show in `.rundown/`, which is local to this clone and never committed.
+
+## Status
+
+![progress](docs/badges/progress.svg)
+
+The count is rendered from `docs/platforms.json` and folded from the plan's segment pages; CI refuses a stale image.
