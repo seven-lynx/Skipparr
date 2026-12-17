@@ -4,11 +4,16 @@
   "private": true,
   "description": "Skipparr",
   "type": "module",
+  "main": "app/main.mjs",
   "scripts": {
+    "start": "electron .",
     "test": "node --test"
   },
   "engines": {
     "node": ">=22"
+  },
+  "devDependencies": {
+    "electron": "45.8.0"
   },
   "license": "GPL-3.0-only"
 }

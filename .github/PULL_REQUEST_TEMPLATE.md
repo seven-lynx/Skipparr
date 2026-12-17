@@ -20,10 +20,10 @@ Owed: Why - <what is still open>. -->
 event's evidence. Red-first counts belong here too. A check not run - a device, a release-time
 proof - says so and says why. -->
 
-## Behaviour
+## Behavior
 
 <!-- What a user or caller sees differently, stated so a reviewer can try it. Where the show
-cannot prove it: Owed: Behaviour - <what was not exercised, and how a person would>. -->
+cannot prove it: Owed: Behavior - <what was not exercised, and how a person would>. -->
 
 ## Docs
 

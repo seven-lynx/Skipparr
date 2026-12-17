@@ -1,0 +1,4 @@
+# The badge renderer compares bytes, so a Windows checkout must not rewrite them: the images are
+# LF in the repository and LF in the tree, and `node scripts/badges.mjs --check` agrees on both
+# platforms instead of calling a fresh checkout stale.
+docs/badges/*.svg text eol=lf
