@@ -146,7 +146,7 @@ to this document first.
 
 ## Assumptions the pinned build settles
 
-Where this document commits to a behaviour and the binary is the authority, the phase that
+Where this document commits to a behavior and the binary is the authority, the phase that
 needs the answer reads it from the pinned asset rather than guessing, and a disagreement
 changes this section instead of being worked around:
 
@@ -220,7 +220,7 @@ One workflow, two jobs, on a schedule and on demand.
   asset. The order is verify, selftest, commit, bump, tag, publish, and a failure above any
   of those lines leaves the pin alone.
 - Release notes name the three versions and the upstream commit behind each, which is also
-  how the source offer required by the licence is answered.
+  how the source offer required by the license is answered.
 
 The installed build updates itself from the same feed: `latest.yml` on this repository's
 latest release. The portable zip cannot replace its own files while running, and its About
@@ -237,7 +237,7 @@ whether the next one runs, which is why the selftest exists at all.
   binds loopback and nothing else, and does nothing at all unless it is handed a data
   directory, because `npm test` loads it as a test file too.
 - One test file per module, named after it; a module whose lifecycle outgrew one file keeps
-  one file per behaviour, named the same way (`supervisor-start`, `supervisor-stop`). A
+  one file per behavior, named the same way (`supervisor-start`, `supervisor-stop`). A
   recorded release payload in the test fixtures stands in for GitHub's JSON, and a fake
   service binary stands in for Radarr.
 - A step's `Verify:` is one command that fails while the work is missing. A step whose
@@ -255,9 +255,9 @@ whether the next one runs, which is why the selftest exists at all.
 Radarr, Sonarr and Prowlarr are each GPL-3.0. Skipparr redistributes their binaries, so:
 
 - Skipparr is GPL-3.0: `LICENSE` carries the text, `package.json` says `GPL-3.0-only`, and
-  `test/licence.test.js` reads both so the field cannot drift back to MIT.
-- Every release carries each upstream's own licence file, unmodified, plus a notices file
-  naming the repository, the exact commit and the licence of each bundled program.
+  `test/license.test.js` reads both so the field cannot drift back to MIT.
+- Every release carries each upstream's own license file, unmodified, plus a notices file
+  naming the repository, the exact commit and the license of each bundled program.
 - No upstream binary is patched. What we ship is what they published.
 - The source offer is answered by the commit named in the release notes: the corresponding
   source of each bundled program is the tag it was built from.
@@ -331,7 +331,7 @@ first phase's pin and the fifth phase's command, so it can run while the middle 
 ### Phase 1: Foundation and the upstream pin
 
 The pin, the downloader that refuses bad bytes, the runtime band read from the artefact,
-the vendor layout, and the licence the redistribution requires.
+the vendor layout, and the license the redistribution requires.
 
 - upstream.json pins the three Windows assets with version, digest and source commit
   - a recorded release payload keeps the parser honest without a network call in the suite
@@ -356,7 +356,7 @@ own, answering a health check we did not invent.
 - system status is read for version and health, so the shell never states a version it guessed
 - The supervisor is proven against a fake service binary, with no network and no window
 
-Out of scope: the window, provisioning, and the other two services' own behaviour. Radarr
+Out of scope: the window, provisioning, and the other two services' own behavior. Radarr
 proves the supervisor, and the two that follow are configuration once it is proven.
 
 ### Phase 3: The window
@@ -394,7 +394,7 @@ by a retry loop.
 The tree a user downloads, the gate that decides it may be downloaded, and the updater
 that replaces it next time.
 
-- The packaged tree holds the shell, vendor, the named runtime, three licences and notices
+- The packaged tree holds the shell, vendor, the named runtime, three licenses and notices
 - One command produces the NSIS installer and the portable zip from the same tree
 - The packaged app passes selftest: three services, versions equal to the pin, no window
 - The installed app checks its own latest release and restarts into it

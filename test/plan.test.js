@@ -17,7 +17,7 @@ test('the plan doc says what it refuses and what it has not settled', () => {
   const text = plan();
   assert.match(text, /^## Non-goals$/m, "the plan names its non-goals");
   assert.match(text, /^## Decisions$/m, "the plan records what is settled");
-  assert.match(text, /^- \*\*Open: /m, "a question still open is labelled Open:");
+  assert.match(text, /^- \*\*Open: /m, "a question still open is labeled Open:");
 });
 
 test('every phase says what is out of scope for it', () => {
