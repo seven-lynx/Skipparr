@@ -1,4 +1,5 @@
 import { app, BrowserWindow, WebContentsView } from 'electron';
+import { WEB_PREFERENCES, applyPolicy } from './policy.mjs';
 import { PREFERRED } from './services/layout.mjs';
 import { createTabHost } from './tabs.mjs';
 
@@ -36,7 +37,8 @@ function place(window, view) {
  * the window failing, so the rejection is caught and the view keeps the URL it was given.
  */
 function createServiceView(window, tab) {
-  const view = new WebContentsView();
+  const view = new WebContentsView({ webPreferences: WEB_PREFERENCES });
+  applyPolicy(view.webContents);
   view.setVisible(false);
   window.contentView.addChildView(view);
   place(window, view);
