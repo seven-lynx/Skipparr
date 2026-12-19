@@ -594,6 +594,217 @@ export async function provisionDownloadClients({
 }
 
 /**
+ * The four facts the wizard promised, in the order the screen shows them.
+ *
+ * Each fact is one row of the wiring screen; its id is also the name the provisioning plan
+ * used, so a fact cannot be added here that the wizard never asked the wiring layer to make.
+ */
+export const WIRING_FACTS = Object.freeze([
+  Object.freeze({
+    id: 'prowlarrApps',
+    title: 'Prowlarr applications',
+    promise: 'Radarr and Sonarr are Prowlarr apps with fullSync',
+  }),
+  Object.freeze({
+    id: 'rootFolders',
+    title: 'Root folders',
+    promise: 'Radarr and Sonarr each hold the media root as a root folder',
+  }),
+  Object.freeze({
+    id: 'qualityProfiles',
+    title: 'Quality profiles',
+    promise: 'Radarr and Sonarr each hold a default quality profile',
+  }),
+  Object.freeze({
+    id: 'downloadClients',
+    title: 'Download clients',
+    promise: 'Radarr and Sonarr each point at an enabled download client',
+  }),
+]);
+
+/** One list read straight from a service, with a failed read kept as its own answer. */
+async function attemptList(read) {
+  try {
+    return { ok: true, value: await read() };
+  } catch (error) {
+    return { ok: false, problem: error?.message ?? String(error) };
+  }
+}
+
+/** Read one service's three lists and Prowlarr's applications, never letting one failure hide another. */
+async function readServiceLists(client) {
+  const [rootFolders, qualityProfiles, downloadClients] = await Promise.all([
+    attemptList(() => listFrom(client, '/rootfolder', `${client.service} root folders`)),
+    attemptList(() => listFrom(client, '/qualityprofile', `${client.service} quality profiles`)),
+    attemptList(() => listFrom(client, '/downloadclient', `${client.service} download clients`)),
+  ]);
+
+  return { rootFolders, qualityProfiles, downloadClients };
+}
+
+/**
+ * Reads all three configurations back and names which of the four promised facts are present.
+ *
+ * The screen asks Prowlarr for its applications and each service for its root folders, quality
+ * profiles and download clients, then compares what came back with what the wizard promised.
+ * A piece that is missing, disabled or unreachable is named as outstanding with the reason,
+ * never drawn green: a half-finished first run is exactly what this screen exists to show.
+ * The injected HTTP call and scratch root keep the suite off every socket.
+ */
+export async function readWiringBack({
+  root,
+  ports = DEFAULT_PORTS,
+  services = SERVICES,
+  http = HTTP,
+  mediaRoot = null,
+  profileName = DEFAULT_QUALITY_PROFILE,
+  clientKind = null,
+} = {}) {
+  if (typeof root !== 'string' || root === '') {
+    throw new WiringError('wiring readback', 'was given no root to read config.xml from');
+  }
+  if (!Number.isInteger(ports?.prowlarr) || ports.prowlarr < 1 || ports.prowlarr > 65535) {
+    throw new WiringError('wiring readback', `was given no usable Prowlarr port (${ports?.prowlarr})`);
+  }
+  if (typeof profileName !== 'string' || profileName.trim() === '') {
+    throw new WiringError('wiring readback', 'was given no quality profile name');
+  }
+
+  let expectedKind = null;
+  if (clientKind !== null) {
+    const kind = typeof clientKind === 'string' ? clientKind.toLowerCase() : '';
+    if (!Object.hasOwn(DOWNLOAD_CLIENTS, kind)) {
+      throw new WiringError(
+        'wiring readback',
+        `was given an unknown download client kind (${String(clientKind)})`,
+      );
+    }
+    expectedKind = DOWNLOAD_CLIENTS[kind];
+  }
+
+  const prowlarrResult = await attemptList(async () => {
+    const key = serviceKey(root, 'prowlarr');
+    const body = await call(http, {
+      baseUrl: baseUrl(ports.prowlarr),
+      api: PROWLARR_API,
+      apiKey: key,
+      method: 'GET',
+      path: '/applications',
+      where: 'prowlarr applications',
+    });
+    if (!Array.isArray(body)) {
+      throw new WiringError('prowlarr applications', `did not answer a list (${JSON.stringify(body)})`);
+    }
+    return body;
+  });
+
+  const serviceLists = {};
+  for (const service of services) {
+    let client;
+    try {
+      client = serviceApi({ http, root, service, ports });
+    } catch (error) {
+      const problem = error?.message ?? String(error);
+      serviceLists[service] = {
+        unavailable: problem,
+        rootFolders: { ok: false, problem },
+        qualityProfiles: { ok: false, problem },
+        downloadClients: { ok: false, problem },
+      };
+      continue;
+    }
+    serviceLists[service] = await readServiceLists(client);
+  }
+
+  const missingApps = [];
+  for (const service of services) {
+    const title = service[0].toUpperCase() + service.slice(1);
+    if (!prowlarrResult.ok) {
+      missingApps.push(`${title} (Prowlarr: ${prowlarrResult.problem})`);
+      continue;
+    }
+    const app = prowlarrResult.value.find((candidate) => candidate?.name === title);
+    if (app === undefined) {
+      missingApps.push(`${title} (not in Prowlarr's applications)`);
+    } else if (app.syncLevel !== 'fullSync') {
+      missingApps.push(`${title} (syncLevel ${JSON.stringify(app.syncLevel)}, not "fullSync")`);
+    }
+  }
+
+  const missingRoots = [];
+  const missingProfiles = [];
+  const missingClients = [];
+
+  for (const service of services) {
+    const lists = serviceLists[service];
+    const unavailable = lists.unavailable;
+
+    if (unavailable !== undefined) {
+      missingRoots.push(`${service} (${unavailable})`);
+      missingProfiles.push(`${service} (${unavailable})`);
+      missingClients.push(`${service} (${unavailable})`);
+      continue;
+    }
+
+    if (!lists.rootFolders.ok) {
+      missingRoots.push(`${service} (${lists.rootFolders.problem})`);
+    } else {
+      const hasRoot =
+        mediaRoot === null
+          ? lists.rootFolders.value.length > 0
+          : lists.rootFolders.value.some((folder) => samePath(folder?.path, mediaRoot));
+      if (!hasRoot) {
+        missingRoots.push(
+          mediaRoot === null
+            ? `${service} (no root folder)`
+            : `${service} (no root folder at ${mediaRoot})`,
+        );
+      }
+    }
+
+    if (!lists.qualityProfiles.ok) {
+      missingProfiles.push(`${service} (${lists.qualityProfiles.problem})`);
+    } else if (!lists.qualityProfiles.value.some((profile) => profile?.name === profileName)) {
+      missingProfiles.push(`${service} (no profile named ${profileName})`);
+    }
+
+    if (!lists.downloadClients.ok) {
+      missingClients.push(`${service} (${lists.downloadClients.problem})`);
+    } else {
+      const enabled = lists.downloadClients.value.filter((client) => client?.enable === true);
+      if (enabled.length === 0) {
+        missingClients.push(`${service} (no enabled download client)`);
+      } else if (
+        expectedKind !== null &&
+        !enabled.some((client) => client?.implementation === expectedKind.implementation)
+      ) {
+        missingClients.push(`${service} (no enabled ${expectedKind.title} client)`);
+      }
+    }
+  }
+
+  const missingById = {
+    prowlarrApps: missingApps,
+    rootFolders: missingRoots,
+    qualityProfiles: missingProfiles,
+    downloadClients: missingClients,
+  };
+
+  return {
+    facts: WIRING_FACTS.map((fact) => {
+      const missing = missingById[fact.id];
+      const present = missing.length === 0;
+      return {
+        ...fact,
+        present,
+        status: present ? 'present' : 'outstanding',
+        missing,
+      };
+    }),
+  };
+}
+
+/**
  * Posts Radarr and Sonarr to Prowlarr as applications, then reads the list back to prove both.
  *
  * An existing application of the same name is recognised rather than duplicated; if its sync
