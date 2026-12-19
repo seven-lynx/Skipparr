@@ -1,5 +1,5 @@
 import { readConfig, dataDir } from './layout.mjs';
-import { baseUrl } from './status.mjs';
+import { API, baseUrl } from './status.mjs';
 
 /**
  * Wiring the three services together through their own APIs, and proving it by reading back.
@@ -20,6 +20,9 @@ export const SERVICES = Object.freeze(['radarr', 'sonarr']);
 
 /** The ports each service listens on by default, in the order a user expects to find them. */
 export const DEFAULT_PORTS = Object.freeze({ radarr: 7878, sonarr: 8989, prowlarr: 9696 });
+
+/** The quality profile Skipparr creates when a service has none of its own to reuse. */
+export const DEFAULT_QUALITY_PROFILE = 'Skipparr';
 
 /** Prowlarr answers on v1; the other two answer on v3. */
 const PROWLARR_API = 'v1';
@@ -140,6 +143,197 @@ export function applicationFor({ service, name, url, apiKey, prowlarrUrl }) {
     ],
     tags: [],
   };
+}
+
+/** One of the two services that receive defaults, with its own key, API prefix and base URL. */
+function serviceApi({ http, root, service, ports }) {
+  if (!SERVICES.includes(service)) {
+    throw new WiringError('service', `is not one of ${SERVICES.join(', ')} (${service})`);
+  }
+  if (!Number.isInteger(ports?.[service]) || ports[service] < 1 || ports[service] > 65535) {
+    throw new WiringError(`service (${service})`, `was given no usable port (${ports?.[service]})`);
+  }
+
+  const apiKey = serviceKey(root, service);
+  const serviceBase = baseUrl(ports[service]);
+
+  return {
+    service,
+    baseUrl: serviceBase,
+    api: API[service],
+    key: apiKey,
+    call(method, path, body, where) {
+      return call(http, {
+        baseUrl: serviceBase,
+        api: API[service],
+        apiKey,
+        method,
+        path,
+        body,
+        where: where ?? `${service} ${path}`,
+      });
+    },
+  };
+}
+
+/** One list from a service, refused when the answer is not a list rather than read as empty. */
+async function listFrom(client, path, where) {
+  const body = await client.call('GET', path, undefined, where);
+  if (!Array.isArray(body)) {
+    throw new WiringError(where, `did not answer a list (${JSON.stringify(body)})`);
+  }
+
+  return body;
+}
+
+/**
+ * Whether two paths name the same folder: separators, a trailing slash and case are spelling,
+ * not identity, and Windows paths are case-insensitive.
+ */
+export function samePath(left, right) {
+  const normal = (value) =>
+    String(value ?? '')
+      .trim()
+      .replace(/\//g, '\\')
+      .replace(/\\+$/g, '')
+      .toLowerCase();
+  const a = normal(left);
+
+  return a !== '' && a === normal(right);
+}
+
+/**
+ * A root folder for the wizard's media root, created once and recognised on a later run.
+ *
+ * The folder is matched by path rather than by id because the id is the service's to assign;
+ * a trailing slash or a different case is the same directory and must not become a second
+ * entry that competes with the first.
+ */
+async function ensureRootFolder(client, mediaRoot) {
+  const folders = await listFrom(client, '/rootfolder', `${client.service} root folders`);
+  const existing = folders.find((folder) => samePath(folder?.path, mediaRoot));
+
+  if (existing !== undefined) {
+    return { id: existing.id ?? null, path: existing.path ?? mediaRoot, created: false };
+  }
+
+  const made = await client.call(
+    'POST',
+    '/rootfolder',
+    { path: mediaRoot },
+    `${client.service} root folders`,
+  );
+
+  return { id: made?.id ?? null, path: made?.path ?? mediaRoot, created: true };
+}
+
+/**
+ * A default quality profile, created from the service's own schema or reused by name.
+ *
+ * The schema is the service's answer to "what does a profile look like here": quality items,
+ * cutoff and format scores come from it rather than from numbers this product invented, which
+ * would drift with the pinned build. A profile of the same name is the one a previous run
+ * made, so it is accepted instead of duplicated.
+ */
+async function ensureQualityProfile(client, name) {
+  const profiles = await listFrom(client, '/qualityprofile', `${client.service} quality profiles`);
+  const existing = profiles.find((profile) => profile?.name === name);
+
+  if (existing !== undefined) {
+    return { id: existing.id ?? null, name, created: false };
+  }
+
+  const schema = await client.call(
+    'GET',
+    '/qualityprofile/schema',
+    undefined,
+    `${client.service} quality profile schema`,
+  );
+  if (schema === null || typeof schema !== 'object' || Array.isArray(schema)) {
+    throw new WiringError(
+      `${client.service} quality profile schema`,
+      `did not answer a profile template (${JSON.stringify(schema)})`,
+    );
+  }
+
+  const body = { ...schema, name };
+  delete body.id;
+  const made = await client.call(
+    'POST',
+    '/qualityprofile',
+    body,
+    `${client.service} quality profiles`,
+  );
+
+  return { id: made?.id ?? null, name, created: true };
+}
+
+/**
+ * Turns the wizard's media root into a root folder and one quality profile in both services.
+ *
+ * Each service is asked for its own lists first: an existing root folder at that path and an
+ * existing profile of that name are accepted, so a re-run adds nothing. A profile is created
+ * from the service's own schema rather than a template this product would have to keep in
+ * step with Radarr and Sonarr. The returned map is what was proven, with the same names read
+ * back from the lists so a caller can render the two facts without guessing.
+ */
+export async function provisionServiceDefaults({
+  root,
+  ports = DEFAULT_PORTS,
+  mediaRoot,
+  profileName = DEFAULT_QUALITY_PROFILE,
+  services = SERVICES,
+  http = HTTP,
+} = {}) {
+  if (typeof root !== 'string' || root === '') {
+    throw new WiringError('service defaults', 'was given no root to read config.xml from');
+  }
+  if (typeof mediaRoot !== 'string' || mediaRoot.trim() === '') {
+    throw new WiringError('root folder', 'was given no media root');
+  }
+  if (typeof profileName !== 'string' || profileName.trim() === '') {
+    throw new WiringError('quality profile', 'was given no profile name');
+  }
+
+  const provisioned = {};
+  for (const service of services) {
+    const client = serviceApi({ http, root, service, ports });
+    const rootFolder = await ensureRootFolder(client, mediaRoot);
+    const qualityProfile = await ensureQualityProfile(client, profileName);
+    provisioned[service] = { rootFolder, qualityProfile };
+  }
+
+  // The lists are read again after the writes, so the answer is the services' own view.
+  const confirmed = {};
+  for (const service of services) {
+    const client = serviceApi({ http, root, service, ports });
+    const folders = await listFrom(client, '/rootfolder', `${service} root folders readback`);
+    const profiles = await listFrom(client, '/qualityprofile', `${service} quality profiles readback`);
+    const folder = folders.find((entry) => samePath(entry?.path, mediaRoot));
+    const profile = profiles.find((entry) => entry?.name === profileName);
+
+    if (folder === undefined) {
+      throw new WiringError(`${service} root folders`, `has no root folder at ${mediaRoot} after provisioning`);
+    }
+    if (profile === undefined) {
+      throw new WiringError(`${service} quality profiles`, `has no profile named ${profileName} after provisioning`);
+    }
+
+    confirmed[service] = {
+      rootFolder: {
+        ...provisioned[service].rootFolder,
+        id: folder.id ?? provisioned[service].rootFolder.id,
+        path: folder.path ?? provisioned[service].rootFolder.path,
+      },
+      qualityProfile: {
+        ...provisioned[service].qualityProfile,
+        id: profile.id ?? provisioned[service].qualityProfile.id,
+        name: profile.name ?? provisioned[service].qualityProfile.name,
+      },
+    };
+  }
+
+  return { services: confirmed };
 }
 
 /**
