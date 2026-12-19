@@ -24,6 +24,52 @@ export const DEFAULT_PORTS = Object.freeze({ radarr: 7878, sonarr: 8989, prowlar
 /** The quality profile Skipparr creates when a service has none of its own to reuse. */
 export const DEFAULT_QUALITY_PROFILE = 'Skipparr';
 
+/**
+ * The five download clients the wizard offers, named the way each service's API names them.
+ *
+ * The implementation and config contract are what the service matches against its own schema
+ * endpoint, so this product never invents a client contract: it looks the entry up here and
+ * fills in the values a person answered.
+ */
+export const DOWNLOAD_CLIENTS = Object.freeze({
+  qbittorrent: Object.freeze({
+    title: 'qBittorrent',
+    implementation: 'QBittorrent',
+    configContract: 'QBittorrentSettings',
+    protocol: 'torrent',
+  }),
+  sabnzbd: Object.freeze({
+    title: 'SABnzbd',
+    implementation: 'Sabnzbd',
+    configContract: 'SabnzbdSettings',
+    protocol: 'usenet',
+  }),
+  nzbget: Object.freeze({
+    title: 'NZBGet',
+    implementation: 'NZBGet',
+    configContract: 'NZBGetSettings',
+    protocol: 'usenet',
+  }),
+  transmission: Object.freeze({
+    title: 'Transmission',
+    implementation: 'Transmission',
+    configContract: 'TransmissionSettings',
+    protocol: 'torrent',
+  }),
+  deluge: Object.freeze({
+    title: 'Deluge',
+    implementation: 'Deluge',
+    configContract: 'DelugeSettings',
+    protocol: 'torrent',
+  }),
+});
+
+/** The category each service expects a download client to hand finished releases to. */
+export const DOWNLOAD_CATEGORY = Object.freeze({ radarr: 'radarr', sonarr: 'sonarr' });
+
+/** The field each service's own schema calls the category a finished download lands in. */
+const CATEGORY_FIELD = Object.freeze({ radarr: 'movieCategory', sonarr: 'tvCategory' });
+
 /** Prowlarr answers on v1; the other two answer on v3. */
 const PROWLARR_API = 'v1';
 
@@ -68,7 +114,10 @@ const HTTP = async (url, { method = 'GET', apiKey, body } = {}) => {
 };
 
 /** One API call, one refusal shape: unreachable, unreadable, or an answer outside 2xx. */
-async function call(http, { baseUrl: serviceBase, api, apiKey, method = 'GET', path, body, where }) {
+async function call(
+  http,
+  { baseUrl: serviceBase, api, apiKey, method = 'GET', path, body, where, sensitive = false },
+) {
   const url = `${serviceBase}/api/${api}${path}`;
 
   let response;
@@ -82,11 +131,12 @@ async function call(http, { baseUrl: serviceBase, api, apiKey, method = 'GET', p
     throw new WiringError(where, 'answered nothing this product can read', { url });
   }
   if (response.status < 200 || response.status >= 300) {
-    const reason = typeof response.body?.message === 'string' ? ` (${response.body.message})` : '';
+    const reason =
+      !sensitive && typeof response.body?.message === 'string' ? ` (${response.body.message})` : '';
     throw new WiringError(where, `answered ${response.status}${reason}`, {
       url,
       status: response.status,
-      body: response.body,
+      ...(sensitive ? {} : { body: response.body }),
     });
   }
 
@@ -162,7 +212,7 @@ function serviceApi({ http, root, service, ports }) {
     baseUrl: serviceBase,
     api: API[service],
     key: apiKey,
-    call(method, path, body, where) {
+    call(method, path, body, where, options = {}) {
       return call(http, {
         baseUrl: serviceBase,
         api: API[service],
@@ -171,6 +221,7 @@ function serviceApi({ http, root, service, ports }) {
         path,
         body,
         where: where ?? `${service} ${path}`,
+        sensitive: options.sensitive === true,
       });
     },
   };
@@ -330,6 +381,212 @@ export async function provisionServiceDefaults({
         id: profile.id ?? provisioned[service].qualityProfile.id,
         name: profile.name ?? provisioned[service].qualityProfile.name,
       },
+    };
+  }
+
+  return { services: confirmed };
+}
+
+/**
+ * A download client's URL, checked and split into the fields a service's schema asks for.
+ *
+ * The user enters one URL; every Servarr contract wants a host, a port, whether to use TLS and
+ * an optional URL base instead. A missing port is the scheme's default, which is what a person
+ * who typed `http://127.0.0.1` meant. Anything that is not an absolute http(s) URL is refused
+ * here rather than surfacing as a validation error from a service.
+ */
+export function clientConnection(value) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new WiringError('download client', 'was given no URL');
+  }
+
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new WiringError('download client', `is not a URL (${value})`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new WiringError('download client', `is not http or https (${value})`);
+  }
+
+  const useSsl = url.protocol === 'https:';
+  const port = url.port === '' ? (useSsl ? 443 : 80) : Number(url.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new WiringError('download client', `has no usable port (${value})`);
+  }
+
+  return {
+    host: url.hostname,
+    port,
+    useSsl,
+    urlBase: url.pathname === '/' ? '' : url.pathname.replace(/\/+$/g, ''),
+  };
+}
+
+/** One field's value in a schema clone, matched by name without regard to case. */
+function setField(fields, name, value) {
+  const entry = fields.find((field) => String(field?.name ?? '').toLowerCase() === name.toLowerCase());
+  if (entry !== undefined) entry.value = value;
+}
+
+/**
+ * The download client body one service's schema describes, with the wizard's answers filled in.
+ *
+ * The schema endpoint lists each contract's own fields and defaults; matching the implementation
+ * and config contract here means the category field is `movieCategory` on Radarr and
+ * `tvCategory` on Sonarr without this module hard-coding a field list that would drift. The
+ * schema entry is cloned, so the template the service returned is never mutated.
+ */
+async function downloadClientBody(client, service, downloadClient) {
+  const descriptor = DOWNLOAD_CLIENTS[downloadClient.kind];
+  const schema = await listFrom(client, '/downloadclient/schema', `${service} download client schema`);
+  const entry = schema.find(
+    (candidate) =>
+      candidate?.implementation === descriptor.implementation &&
+      candidate?.configContract === descriptor.configContract,
+  );
+
+  if (entry === undefined) {
+    throw new WiringError(
+      `${service} download client schema`,
+      `has no ${descriptor.implementation} (${descriptor.configContract}) contract`,
+    );
+  }
+
+  const fields = (Array.isArray(entry.fields) ? entry.fields : []).map((field) => ({ ...field }));
+  const connection = clientConnection(downloadClient.url);
+  const category = DOWNLOAD_CATEGORY[service];
+
+  setField(fields, 'host', connection.host);
+  setField(fields, 'port', connection.port);
+  setField(fields, 'useSsl', connection.useSsl);
+  setField(fields, 'urlBase', connection.urlBase);
+  setField(fields, 'username', downloadClient.username ?? '');
+  setField(fields, 'password', downloadClient.password ?? '');
+  setField(fields, CATEGORY_FIELD[service], category);
+
+  const body = {
+    ...entry,
+    name: descriptor.title,
+    enable: true,
+    protocol: descriptor.protocol,
+    priority: 1,
+    fields,
+    tags: [],
+  };
+  delete body.id;
+
+  return { body, descriptor, category };
+}
+
+/**
+ * Points Radarr and Sonarr at the download client the wizard configured.
+ *
+ * A client of the configured name that is already enabled is accepted; one that is disabled is
+ * updated in place by id; otherwise one is posted. The service's own schema supplies the
+ * contract and field names, and the category each service expects is written into its own
+ * category field. The answer names the client and its id, never its fields: the credentials
+ * live in the service's database, and nothing here returns them or writes them to disk.
+ */
+export async function provisionDownloadClients({
+  root,
+  ports = DEFAULT_PORTS,
+  downloadClient,
+  services = SERVICES,
+  http = HTTP,
+} = {}) {
+  if (typeof root !== 'string' || root === '') {
+    throw new WiringError('download clients', 'was given no root to read config.xml from');
+  }
+  if (downloadClient === null || typeof downloadClient !== 'object' || Array.isArray(downloadClient)) {
+    throw new WiringError('download client', 'was given no answers');
+  }
+  const kind = typeof downloadClient.kind === 'string' ? downloadClient.kind.toLowerCase() : '';
+  if (!Object.hasOwn(DOWNLOAD_CLIENTS, kind)) {
+    throw new WiringError(
+      'download client',
+      `is not one of ${Object.keys(DOWNLOAD_CLIENTS).join(', ')} (${String(downloadClient.kind)})`,
+    );
+  }
+
+  const prepared = { ...downloadClient, kind };
+  const answers = {
+    kind,
+    url: prepared.url,
+    username: typeof prepared.username === 'string' ? prepared.username : '',
+    password: typeof prepared.password === 'string' ? prepared.password : '',
+  };
+
+  const results = {};
+  for (const service of services) {
+    const client = serviceApi({ http, root, service, ports });
+    const { body, descriptor, category } = await downloadClientBody(client, service, answers);
+    const clients = await listFrom(client, '/downloadclient', `${service} download clients`);
+    const existing = clients.find((entry) => entry?.name === body.name);
+
+    let created = false;
+    let updated = false;
+    let id = existing?.id ?? null;
+
+    if (existing === undefined) {
+      const made = await client.call(
+        'POST',
+        '/downloadclient',
+        body,
+        `${service} download clients`,
+        { sensitive: true },
+      );
+      created = true;
+      id = made?.id ?? id;
+    } else if (existing.enable !== true) {
+      const changed = await client.call(
+        'PUT',
+        `/downloadclient/${existing.id}`,
+        { ...body, id: existing.id },
+        `${service} download clients`,
+        { sensitive: true },
+      );
+      updated = true;
+      id = changed?.id ?? id;
+    }
+
+    results[service] = {
+      service,
+      kind,
+      name: descriptor.title,
+      category,
+      id,
+      enable: true,
+      created,
+      updated,
+    };
+  }
+
+  // Read the lists back: a service that dropped or disabled the client is a refusal, not green.
+  const confirmed = {};
+  for (const service of services) {
+    const client = serviceApi({ http, root, service, ports });
+    const clients = await listFrom(client, '/downloadclient', `${service} download clients readback`);
+    const found = clients.find((entry) => entry?.name === results[service].name);
+
+    if (found === undefined) {
+      throw new WiringError(
+        `${service} download clients`,
+        `has no client named ${results[service].name} after provisioning`,
+      );
+    }
+    if (found.enable !== true) {
+      throw new WiringError(
+        `${service} download clients`,
+        `has client ${results[service].name} disabled after provisioning`,
+      );
+    }
+
+    confirmed[service] = {
+      ...results[service],
+      id: found.id ?? results[service].id,
+      enable: found.enable,
     };
   }
 
