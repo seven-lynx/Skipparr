@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="52" height="20" role="img" aria-label="cli: live">
-  <title>cli: live</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="76" height="20" role="img" aria-label="cli: building">
+  <title>cli: building</title>
   <rect width="22" height="20" fill="#555"/>
-  <rect x="22" width="30" height="20" fill="#4c1"/>
+  <rect x="22" width="54" height="20" fill="#fe7d37"/>
   <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
     <text x="11" y="14">cli</text>
-    <text x="37" y="14">live</text>
+    <text x="49" y="14">building</text>
   </g>
 </svg>

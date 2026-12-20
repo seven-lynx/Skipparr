@@ -135,6 +135,11 @@ to this document first.
   Sonarr, v1 on Prowlarr.
 - **The shell states nothing it did not read.** No version, no health and no port comes
   from a constant or a guess.
+- **Our chrome is a page we load, and one preload bridge is how it asks.** The strip, the bar,
+  the panes and the wizard are one document under `app/renderer/`, loaded into a view of our own
+  whose preload exposes the answers the window already holds - a status report, a log tail, a
+  restart, the update answer. No service view is given that bridge, and no script is injected
+  into a service's page.
 - **Closing is not quitting.** Closing the window hides to the tray and leaves the three
   running; Quit, an OS shutdown, and a second launch of a running Skipparr all stop them.
 - **Skipparr's version is semver from 0.** A patch for each upstream republish, a minor for
@@ -449,3 +454,20 @@ absent from the tree. This phase is those modules landed with the tests that pro
 Out of scope: any new capability, or a caller invented for a recovered module. Each module lands
 with its own tests and the interface it was written against; wiring the wizard to the services it
 provisions belongs to the phase that composes the shell.
+
+### Phase 9: The shell that never composed
+
+Every module the window needs is in the tree and proved on its own, and the main process calls none
+of them. This phase is the composition, and it is the one the eighth phase's out-of-scope line handed
+to "the phase that composes the shell".
+
+- The main process starts the three services from vendor, and the quit path stops what it started
+- The window loads its own chrome, with the strip over the service views and the bar under them
+- The status bar's three slots carry reports read from the services, and a silent one reads unknown
+- About reports the memory it measured, and a tab carries its own log tail and a restart of that
+  service alone
+
+Out of scope: the first run. The wizard's answers, the provisioning calls and the readback screen that
+proves the chain are the next phase's steps; this one ends when the window shows three running
+services honestly, and a panel that has nothing to show says so.
+
