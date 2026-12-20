@@ -14,6 +14,12 @@ import test from 'node:test';
  *
  * Nothing here launches Electron: a test that opened a window is a test that cannot run on a
  * runner, and the pin is provable without one.
+ *
+ * One build tool sits beside it. `electron-builder` produces the installer and the portable zip
+ * from the packaged tree, and it is a devDependency for the same reason the pin is: a rebuild
+ * that resolved a newer NSIS or a different archiver would be a release nothing here measured.
+ * The shipped tree holds neither it nor any runtime dependency, so the entries are read as two
+ * exact pins and an empty `dependencies`.
  */
 
 /** A file at the repository root, parsed fresh per test. */
@@ -24,11 +30,17 @@ function json(name) {
 /** A version, and only a version: a range or a tag would let the tree move under the pin. */
 const EXACT = /^\d+\.\d+\.\d+$/;
 
-test('electron is pinned to an exact version', () => {
+test('electron and its one build tool are pinned to exact versions', () => {
   const { devDependencies = {} } = json('package.json');
 
   assert.ok(devDependencies.electron, 'electron is a dependency, not a mention in a doc');
   assert.match(devDependencies.electron, EXACT, `a range is not a pin: ${devDependencies.electron}`);
+  assert.ok(devDependencies['electron-builder'], 'the build tool that makes the installer is declared');
+  assert.match(
+    devDependencies['electron-builder'],
+    EXACT,
+    `a range is not a pin: ${devDependencies['electron-builder']}`,
+  );
 });
 
 test('the lock installs the version package.json pins', () => {
@@ -42,14 +54,14 @@ test('the lock installs the version package.json pins', () => {
   );
 });
 
-test('electron is the only dependency the tree declares', () => {
+test('nothing the shipped app needs is a dependency, and the build tool is only a devDependency', () => {
   const { dependencies = {}, devDependencies = {} } = json('package.json');
 
   assert.deepEqual(Object.keys(dependencies), [], 'nothing is added to what the three services ship');
   assert.deepEqual(
-    Object.keys(devDependencies),
-    ['electron'],
-    'one stack, and every other import is a Node built-in',
+    Object.keys(devDependencies).sort(),
+    ['electron', 'electron-builder'],
+    'the stack and the tool that packages it, and every other import is a Node built-in',
   );
 });
 

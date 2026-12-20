@@ -1,9 +1,11 @@
+import { spawn as spawnProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -11,7 +13,8 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { RuntimeError, readBand } from './runtime.mjs';
@@ -351,6 +354,194 @@ export function assemble(pin, { root, build, runtime = null }) {
   return { tree: target, manifest, licences };
 }
 
+/** The record an assembled tree carries, read back rather than remembered. */
+export function readManifest(tree) {
+  const file = join(tree, 'manifest.json');
+  if (!existsSync(file)) {
+    throw new PackageError('manifest.json', 'is not there, so the tree was never assembled');
+  }
+
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    throw new PackageError('manifest.json', `cannot be read as JSON (${error.code ?? error.message})`);
+  }
+}
+
+/**
+ * The two artefact names, both derived from the one version the manifest carries.
+ *
+ * One pattern, resolved by the builder's `${ext}`, because an installer and a zip built from
+ * different names would be two builds pretending to be one: `Skipparr-<version>-win-x64.exe`
+ * and `Skipparr-<version>-win-x64.zip` share everything but the extension.
+ */
+export function artifactsFor(manifest) {
+  const version = manifest?.version;
+  if (typeof version !== 'string' || !VERSION.test(version)) {
+    throw new PackageError('manifest.json', `names no usable version (${version})`);
+  }
+
+  const base = `Skipparr-${version}-win-x64`;
+  return { version, artifactName: `${base}.\${ext}`, installer: `${base}.exe`, portable: `${base}.zip` };
+}
+
+/**
+ * The one electron-builder configuration both artefacts are built from.
+ *
+ * The shell's own files are the app; the vendor trees, the licences and the notices travel as
+ * extra resources, so a service binary is never packed into an asar the supervisor cannot
+ * spawn from. The artefact names carry the manifest's version literally, so the names cannot
+ * drift from the record even if the tree's `package.json` were edited afterwards.
+ */
+export function builderConfig(manifest, { tree, out }) {
+  const { artifactName } = artifactsFor(manifest);
+
+  if (!Array.isArray(manifest.parts)) {
+    throw new PackageError('manifest.json', 'names no parts, so what the tree holds is unknown');
+  }
+
+  const extraResources = [
+    { from: 'vendor', to: 'vendor' },
+    { from: 'licenses', to: 'licenses' },
+    { from: NOTICES, to: NOTICES },
+    { from: 'manifest.json', to: 'manifest.json' },
+  ];
+  if (manifest.parts.includes('runtime')) extraResources.push({ from: 'runtime', to: 'runtime' });
+
+  return {
+    appDir: tree,
+    config: {
+      productName: 'Skipparr',
+      directories: { output: out },
+      files: ['app/**/*', 'package.json'],
+      extraResources,
+      win: {
+        target: [
+          { target: 'nsis', arch: ['x64'] },
+          { target: 'zip', arch: ['x64'] },
+        ],
+        artifactName,
+      },
+      nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true },
+    },
+  };
+}
+
+/** A child's exit code, with its stderr kept for the refusal when it is not zero. */
+function exitCode(spawn, argv) {
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = spawn(argv[0], argv.slice(1), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    } catch (error) {
+      reject(new PackageError('electron-builder', `could not be started (${error.message})`));
+      return;
+    }
+
+    let stderr = '';
+    child.on('error', (error) => reject(new PackageError('electron-builder', `could not be started (${error.message})`)));
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('close', (code) => resolve({ code, stderr }));
+  });
+}
+
+/**
+ * The real builder: the electron-builder CLI this checkout installed, driven by a configuration
+ * file written into a scratch directory.
+ *
+ * The CLI is spawned rather than imported, because it is a tool with its own process and its
+ * own cache, and because a build that failed has an exit code worth carrying. The spawn
+ * function is a parameter, so a case that never builds anything still exercises the refusal
+ * this module owns: a builder that is not installed says so instead of pretending.
+ */
+export function electronBuilder({ root, run = spawnProcess } = {}) {
+  const cli = typeof root === 'string' ? join(root, 'node_modules', 'electron-builder', 'out', 'cli', 'cli.js') : null;
+
+  return async ({ appDir, config }) => {
+    if (cli === null || !existsSync(cli)) {
+      throw new PackageError('electron-builder', `is not at ${cli ?? 'this checkout'}, so the artefacts cannot be built; run npm install`);
+    }
+
+    const scratch = mkdtempSync(join(tmpdir(), 'skipparr-builder-'));
+    try {
+      const file = join(scratch, 'electron-builder.json');
+      writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+
+      const { code, stderr } = await exitCode(run, [
+        process.execPath,
+        cli,
+        '--win',
+        '--x64',
+        '--config',
+        file,
+        '--projectDir',
+        appDir,
+      ]);
+
+      if (code !== 0) {
+        const tail = stderr.trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' | ');
+        throw new PackageError('electron-builder', `exited ${code}${tail === '' ? '' : ` (${tail})`}`);
+      }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  };
+}
+
+/**
+ * Both artefacts, from the tree already assembled, through one builder call.
+ *
+ * The tree's own `manifest.json` is read and compared to the record the caller handed over, and
+ * the shell's `package.json` must name the manifest's version, before the builder runs - so the
+ * installer and the zip are two formats of one build rather than two builds that happen to
+ * sit beside each other. A builder that exits without producing both is half a release, and
+ * that is a refusal too.
+ */
+export async function buildArtifacts(manifest, { tree, out, builder = electronBuilder() }) {
+  if (typeof out !== 'string' || out === '') {
+    throw new PackageError('artefacts', 'were given no output directory');
+  }
+  if (!existsSync(tree) || !statSync(tree).isDirectory()) {
+    throw new PackageError('tree', 'is not there, so there would be nothing to build from');
+  }
+
+  const record = readManifest(tree);
+  const same =
+    record.version === manifest?.version &&
+    record.pin === manifest.pin &&
+    JSON.stringify(record.apps) === JSON.stringify(manifest.apps) &&
+    JSON.stringify(record.parts) === JSON.stringify(manifest.parts);
+
+  if (!same) {
+    throw new PackageError('manifest.json', 'is not the manifest this call was given, so the artefacts would disagree with the tree');
+  }
+
+  const named = shellVersion(join(tree, 'package.json'));
+  if (named !== manifest.version) {
+    throw new PackageError('package.json', `names ${named}, not the manifest's ${manifest.version}, so an artefact name would disagree with the tree`);
+  }
+
+  const names = artifactsFor(manifest);
+  mkdirSync(out, { recursive: true });
+  await builder(builderConfig(manifest, { tree, out }));
+
+  const built = {
+    installer: join(out, names.installer),
+    portable: join(out, names.portable),
+    manifest,
+  };
+
+  for (const [what, file] of Object.entries({ installer: built.installer, portable: built.portable })) {
+    if (!existsSync(file)) {
+      throw new PackageError(`artefact ${names[what]}`, 'was not produced, so the build made half a release');
+    }
+  }
+
+  return built;
+}
+
 /** One flag's value, or a usage refusal when the flag is there with nothing after it. */
 function flag(argv, name) {
   const at = argv.indexOf(name);
@@ -358,20 +549,32 @@ function flag(argv, name) {
 
   const value = argv[at + 1];
   if (typeof value !== 'string' || value === '') {
-    console.error('usage: node scripts/package.mjs [--build <dir>] [--runtime <dir>]');
+    console.error('usage: node scripts/package.mjs [--build <dir>] [--runtime <dir>] [--artifacts] [--out <dir>]');
     process.exit(2);
   }
 
   return value;
 }
 
-/** The CLI: `node scripts/package.mjs [--build <dir>] [--runtime <dir>]`, the tree printed. */
-function main(argv) {
+/** The CLI: assemble the tree, or build both artefacts from the tree already assembled. */
+async function main(argv) {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const build = flag(argv, '--build') ?? join(root, 'build');
   const runtimeDir = flag(argv, '--runtime');
+  const out = flag(argv, '--out') ?? join(build, 'artifacts');
+  const artefacts = argv.includes('--artifacts');
 
   try {
+    if (artefacts) {
+      const tree = join(build, TREE);
+      const manifest = readManifest(tree);
+      const built = await buildArtifacts(manifest, { tree, out, builder: electronBuilder({ root }) });
+
+      console.log(`built ${built.installer}`);
+      console.log(`built ${built.portable}`);
+      return;
+    }
+
     const pinFile = join(root, 'upstream.json');
     if (!existsSync(pinFile)) {
       throw new PackageError('upstream.json', 'is not there, so the tree would hold nothing the pin says');
@@ -396,5 +599,5 @@ function main(argv) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main(process.argv.slice(2));
+  await main(process.argv.slice(2));
 }

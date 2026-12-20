@@ -395,7 +395,8 @@ The tree a user downloads, the gate that decides it may be downloaded, and the u
 that replaces it next time.
 
 - The packaged tree holds the shell, vendor, the named runtime, three licenses and notices
-- One command produces the NSIS installer and the portable zip from the same tree
+- One command produces the NSIS installer and the portable zip from the same tree, through one
+  exact-pinned build tool that is a devDependency and never ships
 - The packaged app passes selftest: three services, versions equal to the pin, no window
 - The installed app checks its own latest release and restarts into it
 
