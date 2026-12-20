@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { installAll } from './fetch.mjs';
-import { assemble, buildArtifacts, electronBuilder } from './package.mjs';
+import { artifactsFor, assemble, buildArtifacts, electronBuilder } from './package.mjs';
 import { report, runSelftest } from './selftest.mjs';
 import { PinError, SERVICES, feedClient, readPin, validatePin, watchFeeds } from './upstream.mjs';
 
@@ -249,6 +249,38 @@ export function releaseNotes({ version, pin }) {
   return `${lines.join('\n')}\n`;
 }
 
+/**
+ * What a release would do, as lines, with nothing written.
+ *
+ * The same five stages walked without them: the movement the feeds reported, the three archives
+ * it would download, the two artefact names it would build from the bumped version, and the notes
+ * it would publish. It is how a person checks the pipeline on a machine that must not publish, so
+ * the pin and the shell version are read and neither is written - the only thing this function
+ * produces is text.
+ */
+export function dryRun({ root, pin, moved, clock = () => new Date() }) {
+  const shell = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const version = bumpVersion(shell.version);
+  const nextPin = writtenPin(pin, moved, { generated: dayOf(clock()) });
+  const built = artifactsFor({ version });
+  const changed = new Set(moved.map((entry) => entry.service));
+
+  const lines = [
+    `would release ${version} (the shell says ${shell.version}), pin generated ${nextPin.generated}`,
+    `would download ${SERVICES.length} pinned archives:`,
+  ];
+
+  for (const service of SERVICES) {
+    const app = nextPin.apps[service];
+    lines.push(`  ${service.padEnd(9)}${app.asset}${changed.has(service) ? '  (moved)' : ''}`);
+  }
+
+  lines.push('would build:', `  ${built.installer}`, `  ${built.portable}`, 'would publish these notes:', '');
+  lines.push(releaseNotes({ version, pin: nextPin }).trimEnd());
+
+  return { version, pin: nextPin, artifacts: { installer: built.installer, portable: built.portable }, lines };
+}
+
 /** A child's exit code and its output, kept for the refusal when the code is not zero. */
 function runChild(run, argv) {
   return new Promise((resolve, reject) => {
@@ -337,12 +369,13 @@ export function ghRelease({ run = spawnProcess } = {}) {
   };
 }
 
-/** The CLI: `node scripts/release.mjs --publish`, which is what the release job runs. */
+/** The CLI: `node scripts/release.mjs --publish` is the release job, `--dry-run` prints what it would do. */
 async function main(argv) {
   const root = fileURLToPath(new URL('..', import.meta.url));
+  const dry = argv.includes('--dry-run');
 
-  if (!argv.includes('--publish')) {
-    console.error('usage: node scripts/release.mjs --publish');
+  if (!dry && !argv.includes('--publish')) {
+    console.error('usage: node scripts/release.mjs --publish | --dry-run');
     process.exitCode = 2;
     return;
   }
@@ -353,6 +386,11 @@ async function main(argv) {
 
     if (moved.length === 0) {
       console.log('nothing moved, so nothing is published');
+      return;
+    }
+
+    if (dry) {
+      for (const line of dryRun({ root, pin, moved }).lines) console.log(line);
       return;
     }
 
