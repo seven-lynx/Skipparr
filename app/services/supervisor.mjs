@@ -13,6 +13,11 @@ import { dirname } from 'node:path';
  * A start that fails is a refusal carrying the last lines the child wrote. The only question
  * worth answering after a service that never came up is why, and that answer is in its log
  * rather than in an exception this module could invent.
+ *
+ * A service that dies is watched, not merely restarted: each crash waits twice as long as the
+ * last, the waits stop growing at a ceiling, and the attempts stop at a fixed count. A crash
+ * loop ends as `failed` with the attempt it stopped on in the status, which is the difference
+ * between a bar that says so and a tab that spins forever.
  */
 
 /** The lines of a service's own output kept for a failure: enough to hold one bad startup. */
@@ -105,6 +110,7 @@ export function createSupervisor({
   stopMs = 15_000,
   restartMs = 500,
   maxRestartMs = 30_000,
+  maxAttempts = 5,
   tail = TAIL,
 }) {
   if (typeof exe !== 'string' || exe === '') {
@@ -116,8 +122,11 @@ export function createSupervisor({
   if (typeof ping !== 'function') {
     throw new SupervisorError('supervisor', 'was given no ping to wait on');
   }
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
+    throw new SupervisorError('supervisor', `was given ${maxAttempts} attempts, and a watch needs one or more`);
+  }
 
-  const state = { state: 'idle', pid: null, code: null, since: null };
+  const state = { state: 'idle', pid: null, code: null, attempt: 0, since: null };
   let child = null;
   let live = null;
   let lines = [];
@@ -146,7 +155,7 @@ export function createSupervisor({
     if (lines.length > tail) lines.splice(0, lines.length - tail);
   }
 
-  /** What the status bar renders: a state, a port, a pid and the last words of the log. */
+  /** What the status bar renders: a state, a port, a pid, the attempt and the last log lines. */
   function status() {
     return {
       service,
@@ -154,6 +163,7 @@ export function createSupervisor({
       port,
       pid: state.pid,
       code: state.code,
+      attempt: state.attempt,
       since: state.since,
       tail: [...lines],
     };
@@ -323,18 +333,77 @@ export function createSupervisor({
    * Starts the service again, waiting longer before each attempt.
    *
    * A service that dies on boot dies again if it is restarted in the same millisecond: the port
-   * it wanted is still held, the file it read is still being written. The wait doubles with each
-   * attempt the caller reports and stops doubling at a ceiling, so a permanently broken install
-   * costs one start every thirty seconds rather than a spinning disk.
+   * it wanted is still held, the file it read is still being written. `attempt` is the attempt
+   * this restart is making - the first restart is 2, because 1 was the start - so the wait is
+   * `restartMs` for that first retry, doubles with each attempt after it, and stops doubling at
+   * a ceiling. The count lands in the status, which is what a bar reads while it waits.
    */
-  async function restart({ attempt = 1 } = {}) {
+  async function restart({ attempt = 2 } = {}) {
+    const tries = Math.max(attempt, 2);
+    state.attempt = tries;
+
     if (state.state === 'running' || state.state === 'starting') await stop();
 
-    const wait = Math.min(restartMs * 2 ** (Math.max(attempt, 1) - 1), maxRestartMs);
+    const wait = Math.min(restartMs * 2 ** (tries - 2), maxRestartMs);
     if (wait > 0) await sleep(wait);
 
     return start();
   }
 
-  return { service, start, stop, restart, status };
+  /** The watch's refusal: the attempts are spent, and the status says which one it stopped on. */
+  function gaveUp(attempts, refused) {
+    state.state = 'failed';
+    state.attempt = attempts;
+    state.since = now();
+
+    return new SupervisorError(
+      service,
+      `did not stay up after ${attempts} attempt${attempts === 1 ? '' : 's'}`,
+      { attempts, code: refused?.code ?? state.code, tail: status().tail },
+    );
+  }
+
+  /**
+   * Keeps the service up: a crash is retried with the doubling wait, and the attempts are capped.
+   *
+   * A service that dies on every boot is a crash loop, and a loop that never gives up is the tab
+   * that spins forever. The attempts are a fixed count the caller can lower, the count is in the
+   * status while the wait runs so the bar can name it, and running out is a refusal carrying the
+   * last tail rather than a promise that never settles. A stop the caller asked for is not a
+   * crash: it ends the watch instead of spending an attempt on it.
+   */
+  async function supervise({ attempts = maxAttempts } = {}) {
+    if (!Number.isInteger(attempts) || attempts < 1) {
+      throw new SupervisorError(service, `was given ${attempts} attempts, and a watch needs one or more`);
+    }
+
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      state.attempt = attempt;
+
+      try {
+        // The first attempt is the start itself; the rest wait, doubling, before they try.
+        if (attempt === 1) await start();
+        else await restart({ attempt });
+      } catch (error) {
+        if (!(error instanceof SupervisorError)) throw error;
+
+        // A start that never answered is one attempt spent, not the end of the watch.
+        if (attempt >= attempts) throw gaveUp(attempts, error);
+        continue;
+      }
+
+      const ending = live;
+      const ended = ending === null ? null : await ending.exit;
+
+      // A stop we asked for ends the watch; an exit nobody asked for spends the attempt.
+      if (ending?.asked === true) return stop();
+      if (ended === null || state.state !== 'crashed') return status();
+
+      if (attempt >= attempts) throw gaveUp(attempts, null);
+    }
+
+    return status();
+  }
+
+  return { service, start, stop, restart, supervise, status };
 }

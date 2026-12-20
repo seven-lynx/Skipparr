@@ -129,20 +129,26 @@ export function bandsIn(vendor) {
  *
  * Written from the pin and nothing else, so two builds of one pin produce the same bytes and
  * the source offer in `plan.md` is answered by the commit named here.
+ *
+ * `licences` is optional because the file has two homes. The packaged tree knows where each
+ * upstream's own licence file landed and names that path; the repository root renders the same
+ * sections before any vendor tree exists, so it names the licence by its name alone rather than
+ * pointing at a file this checkout has not got.
  */
-export function noticesFor(pin, licences) {
+export function noticesFor(pin, licences = {}) {
   const lines = [
     '# Third-party notices',
     '',
     'Skipparr bundles three GPL-3.0 programs - Radarr, Sonarr and Prowlarr - unmodified, and',
-    "redistributes them under their own terms. Each service's own licence file travels with it,",
-    'byte for byte, under `licenses/`.',
+    "redistributes them under their own terms. Each program keeps its own licence, unmodified,",
+    'and the file that carries it travels with the program.',
     '',
   ];
 
   for (const service of SERVICES) {
     const app = pin.apps[service];
     const name = displayName(service);
+    const licence = licences[service];
 
     lines.push(
       `## ${name}`,
@@ -151,7 +157,7 @@ export function noticesFor(pin, licences) {
       `- Version: ${app.version}`,
       `- Source commit: ${app.commit}`,
       `- Windows archive: ${app.asset}`,
-      `- Licence: GPL-3.0 (\`${licences[service].path}\`)`,
+      licence === undefined ? '- Licence: GPL-3.0' : `- Licence: GPL-3.0 (\`${licence.path}\`)`,
       '',
       `The corresponding source of ${name} is the commit above.`,
       '',

@@ -2,3 +2,8 @@
 # LF in the repository and LF in the tree, and `node scripts/badges.mjs --check` agrees on both
 # platforms instead of calling a fresh checkout stale.
 docs/badges/*.svg text eol=lf
+
+# The notices are rendered from the pin and compared byte for byte, so the same rule applies: the
+# file is LF in the repository and LF in the tree, and `node scripts/notices.mjs --check` agrees on
+# both platforms instead of calling a fresh checkout stale.
+THIRD-PARTY-NOTICES.md text eol=lf

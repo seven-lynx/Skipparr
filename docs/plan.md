@@ -84,8 +84,9 @@ we would have to keep in step with their schema.
   it.
 - `app/services/layout.mjs`: data directories, port allocation and `config.xml` seeding.
   Takes the app data directory and the port probe as arguments.
-- `app/services/supervisor.mjs`: spawn, health, stop, and restart with backoff. Takes the
-  spawn function and a clock as arguments.
+- `app/services/supervisor.mjs`: spawn, health, stop, and restart with backoff, capped at a
+  fixed number of attempts whose count the status carries. Takes the spawn function and a clock
+  as arguments.
 - `app/services/status.mjs`: the loopback HTTP calls - ping and system status - and the one
   JSON error shape every caller sees.
 - `app/services/wiring.mjs`: the HTTP calls that provision Prowlarr apps, root folders, a
