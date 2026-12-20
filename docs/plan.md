@@ -487,3 +487,19 @@ Out of scope: the first run. The wizard's answers, the provisioning calls and th
 proves the chain are the next phase's steps; this one ends when the window shows three running
 services honestly, and a panel that has nothing to show says so.
 
+### Phase 10: The first run that never asked
+
+Every module a first run needs is in the tree and proved on its own - the wizard's state machine and its
+form, the provisioning calls, the readback - and nothing calls them. A person who installs Skipparr gets
+three services with no root folder, no quality profile and no download client, and a page that shows About.
+This phase is the questions, the calls they become, and the screen that says what landed.
+
+- A first launch asks for a media root and a download client, and a launch already answered asks nothing
+- An answer the state machine refuses is shown to the person, and no fact is written for it
+- The plan is executed against the three services the launch started, on the ports it allocated
+- The readback screen draws each promised piece, and a missing one is outstanding with its reason
+
+Out of scope: the update row, indexer accounts, any settings screen of our own beyond the wizard's answers,
+and a retry beyond running the wiring again. A half-built chain is reported by the readback, not hidden by a
+retry loop.
+
