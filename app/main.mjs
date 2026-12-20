@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
-import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, STATUS_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
+import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, LOG_CHANNEL, LOG_HEIGHT, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
@@ -126,12 +126,22 @@ let tray = null;
 let chrome = null;
 
 /**
+ * Whether the log drawer is open. The window owns this rather than the page: the page asks, and
+ * what it paints is the state this flag decided, echoed back to it.
+ */
+let logOpen = false;
+
+/** Re-places every view a launch built; `attachTabs` fills it in, and before that there is nothing. */
+let relayout = () => {};
+
+/**
  * The rectangle a service view fills: the content area `chrome.mjs` lays out - the whole window
- * less the strip across the top and the bar along the bottom - so neither is ever covered.
+ * less the strip across the top, the bar along the bottom and the log drawer when it is open -
+ * so none of the three is ever covered.
  */
 function place(window, view) {
   const [width, height] = window.getContentSize();
-  view.setBounds(chromeBounds(width, height).content);
+  view.setBounds(chromeBounds(width, height, { log: logOpen ? LOG_HEIGHT : 0 }).content);
 }
 
 /**
@@ -186,6 +196,9 @@ function attachTabs(window, ports) {
 
   window.on('resize', placeShown);
   window.on('ready-to-show', placeShown);
+
+  // The drawer's height is part of the layout, so opening it re-places what is on screen.
+  relayout = placeShown;
 
   // Nothing is presented here. The strip is what presents a tab, and until it does, our own page
   // is what the window shows; a view that was never activated was never created either.
@@ -348,6 +361,28 @@ function pushAbout(window) {
 }
 
 /**
+ * The log drawer's state, as the window holds it: open or closed, the service on screen, and the
+ * tail its supervisor kept.
+ *
+ * The tail is the supervisor's own `status().tail`, which was redacted as each line arrived, and
+ * never a file read: the log file belongs to the service, and a second reader of it would be a
+ * second truth about what the service printed. A service this launch did not start - an install
+ * adopted rather than spawned, or a row that refused - has no supervisor and no tail, and the
+ * drawer says nothing was printed rather than guessing at a file it does not own.
+ */
+function pushLog(window) {
+  if (window.isDestroyed()) return;
+
+  const active = chrome === null ? null : chrome.active();
+  const service = active === null || active === CHROME_TAB ? null : active;
+  const label = service === null ? null : (chrome.tabs.find((tab) => tab.id === service)?.label ?? null);
+  const supervisor = service === null ? null : (running.find((item) => item.service === service) ?? null);
+  const tail = supervisor === null ? null : supervisor.status().tail;
+
+  window.webContents.send(LOG_CHANNEL, { open: logOpen, service, label, tail });
+}
+
+/**
  * Keeps the bar and our own page honest for the life of the window: one read as soon as the
  * launch returned, then one every `POLL_MS`.
  *
@@ -359,6 +394,7 @@ function startPolling(window, services) {
   const tick = () => {
     void pushStatus(window, services).catch((error) => console.error(`poll: ${error.message}`));
     pushAbout(window);
+    if (logOpen) pushLog(window);
   };
 
   stopPolling();
@@ -383,9 +419,42 @@ if (
 
       try {
         chrome.activate(id);
+
+        // The drawer names whichever service is now on screen, so it follows an activation.
+        if (logOpen) pushLog(mainWindow);
       } catch (error) {
         console.error(`chrome: ${error.message}`);
       }
+    });
+
+    // A restart for one service, named by the page and checked against the supervisors this
+    // launch registered: the other two are not stopped, restarted or looked at.
+    ipcMain.on(RESTART_CHANNEL, (event, id) => {
+      const target = mainWindow;
+      if (target === null || event.sender !== target.webContents) return;
+
+      const supervisor = running.find((item) => item.service === id);
+      if (supervisor === undefined) {
+        console.error(`restart: ${id} is not a service this launch started`);
+
+        return;
+      }
+
+      void supervisor
+        .restart()
+        .catch((error) => console.error(`restart ${id}: ${error.message}`))
+        .finally(() => pushLog(target));
+    });
+
+    // The drawer's open state belongs to the window: the page asks, this decides, and the answer
+    // goes back to the page so its button and its pane cannot disagree with the layout.
+    ipcMain.on(PANE_CHANNEL, (event, open) => {
+      const target = mainWindow;
+      if (target === null || event.sender !== target.webContents) return;
+
+      logOpen = open === true;
+      relayout();
+      pushLog(target);
     });
 
     const window = createWindow();

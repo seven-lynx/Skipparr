@@ -25,6 +25,16 @@ export const STRIP_HEIGHT = 34;
 /** The height the bar occupies at the bottom of the window, in pixels. */
 export const BAR_HEIGHT = 28;
 
+/**
+ * The height the log drawer occupies when it is open, in pixels.
+ *
+ * It sits between the content area and the bar, so a service view never covers it and the bar
+ * stays under both. The page's stylesheet spells the same number as `--log-height`, and
+ * `test/chrome.test.js` reads both: a drawer painted taller than its bound is a drawer a view
+ * paints over.
+ */
+export const LOG_HEIGHT = 140;
+
 /** The one channel our page may send on: a tab id, and nothing else. */
 export const ACTIVATE_CHANNEL = 'skipparr:activate';
 
@@ -42,6 +52,15 @@ export const STATUS_CHANNEL = 'skipparr:status';
  * its processes occupy, both read in the main process and pushed to the page.
  */
 export const ABOUT_CHANNEL = 'skipparr:about';
+
+/** The channel the log drawer arrives on: open or closed, the active service, and its tail. */
+export const LOG_CHANNEL = 'skipparr:log';
+
+/** The one channel our page may ask a restart on: a service id, and nothing else. */
+export const RESTART_CHANNEL = 'skipparr:restart';
+
+/** The one channel our page may open or close the drawer on: `true` or `false`. */
+export const PANE_CHANNEL = 'skipparr:pane';
 
 /** The one name the preload exposes to our page, and no service view is given it. */
 export const BRIDGE_NAME = 'skipparr';
@@ -75,25 +94,35 @@ function pixels(where, value) {
 }
 
 /**
- * The three rectangles the window's chrome is laid out from.
+ * The four rectangles the window's chrome is laid out from.
  *
- * `strip` is the top band, `bar` the bottom one, and `content` the hole between them: the one
- * rectangle a service view is ever given, so a view covers neither the strip nor the bar. A
- * window shorter than its own chrome is not a refusal - it is a window the OS can shrink for a
+ * `strip` is the top band, `bar` the bottom one, `content` the hole between them - the one
+ * rectangle a service view is ever given, so a view covers neither the strip nor the bar - and
+ * `log` the drawer that opens under the content area when a person asks for a service's tail.
+ * The drawer comes out of `content`, never out of the bar: the bar is the status, and a window
+ * too short for both keeps the bar and collapses the drawer first.
+ *
+ * A window shorter than its own chrome is not a refusal - it is a window the OS can shrink for a
  * moment - so the rectangles collapse to zero height rather than going negative.
  */
-export function chromeBounds(width, height) {
+export function chromeBounds(width, height, { log = 0 } = {}) {
   const columns = pixels('chrome width', width);
   const rows = pixels('chrome height', height);
+  const drawer = pixels('chrome log', log);
 
   const strip = Math.min(STRIP_HEIGHT, rows);
-  const content = Math.max(0, rows - STRIP_HEIGHT - BAR_HEIGHT);
-  const barY = strip + content;
+  const left = rows - strip;
+  const bar = Math.min(BAR_HEIGHT, left);
+  const pane = Math.min(drawer, Math.max(0, left - bar));
+  const content = Math.max(0, left - bar - pane);
+  const logY = strip + content;
+  const barY = logY + pane;
 
   return {
     strip: { x: 0, y: 0, width: columns, height: strip },
     content: { x: 0, y: strip, width: columns, height: content },
-    bar: { x: 0, y: barY, width: columns, height: Math.max(0, Math.min(BAR_HEIGHT, rows - barY)) },
+    log: { x: 0, y: logY, width: columns, height: pane },
+    bar: { x: 0, y: barY, width: columns, height: bar },
   };
 }
 

@@ -74,8 +74,9 @@ we would have to keep in step with their schema.
   and the updater's entry point.
 - `app/tabs.mjs`: the tab model - which views exist, what each one loads, and the order the
   strip shows. Pure, with the view constructor passed in.
-- `app/chrome.mjs`: the strip's buttons, the two heights and the rectangle a service view may
-  fill, and the one activation that presents a view - or hides them all for our own page.
+- `app/chrome.mjs`: the strip's buttons, the three heights and the rectangles a service view and
+  the log drawer may fill, the channels our page and the window share, and the one activation that
+  presents a view - or hides them all for our own page.
 - `app/preload.cjs`: our own page's one bridge - what the page asks for, and the answers the
   window pushes to it. Sandboxed, so CommonJS, and no service view is given it.
 - `app/policy.mjs`: the loopback allowlist, the scheme our own page is served over and the
@@ -102,8 +103,8 @@ we would have to keep in step with their schema.
   and health it reported, or `null` for a service that did not answer.
 - `app/services/wiring.mjs`: the HTTP calls that provision Prowlarr apps, root folders, a
   quality profile and the download client.
-- `app/renderer/`: our own chrome only - tab strip, status bar, wizard, settings. Plain
-  HTML, CSS and JavaScript, no framework.
+- `app/renderer/`: our own chrome only - tab strip, status bar, About page, log drawer, wizard,
+  settings. Plain HTML, CSS and JavaScript, no framework.
 - `scripts/`: the pipeline - `upstream.mjs`, `fetch.mjs`, `runtime.mjs`, `package.mjs`,
   `release.mjs`, `selftest.mjs`. Node, no dependencies.
 - `vendor/`: extracted upstream binaries. Gitignored, rebuilt from the pin, never

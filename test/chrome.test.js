@@ -7,6 +7,10 @@ import {
   BRIDGE_NAME,
   CHROME_TAB,
   ChromeError,
+  LOG_CHANNEL,
+  LOG_HEIGHT,
+  PANE_CHANNEL,
+  RESTART_CHANNEL,
   STATUS_CHANNEL,
   STRIP_HEIGHT,
   chromeBounds,
@@ -77,15 +81,33 @@ test('the bounds leave the strip at the top and the bar at the bottom uncovered'
 
 test('a window shorter than its own chrome yields no negative rectangle', () => {
   for (const height of [40, 20, 0]) {
-    const { strip, content, bar } = chromeBounds(960, height);
+    const { strip, content, log, bar } = chromeBounds(960, height, { log: LOG_HEIGHT });
 
     assert.equal(content.height, 0, `${height}px leaves no content area`);
 
-    for (const rect of [strip, content, bar]) {
+    for (const rect of [strip, content, log, bar]) {
       assert.ok(rect.height >= 0, 'no rectangle has a negative height');
       assert.ok(rect.y >= 0 && rect.y + rect.height <= height, 'nothing hangs below the window');
     }
   }
+});
+
+test('an open drawer comes out of the content area and leaves the bar where it was', () => {
+  const { content, log, bar } = chromeBounds(1440, 900, { log: LOG_HEIGHT });
+
+  assert.equal(content.height, 900 - STRIP_HEIGHT - BAR_HEIGHT - LOG_HEIGHT, 'the drawer costs content');
+  assert.deepEqual(log, { x: 0, y: content.y + content.height, width: 1440, height: LOG_HEIGHT });
+  assert.equal(log.y + log.height, bar.y, 'the drawer stops where the bar begins');
+  assert.equal(bar.height, BAR_HEIGHT, 'the bar keeps the height it had');
+});
+
+test('a window too short for both keeps the bar and collapses the drawer first', () => {
+  const { content, log, bar } = chromeBounds(960, 60, { log: LOG_HEIGHT });
+
+  assert.equal(log.height, 0, 'the drawer goes before the status does');
+  assert.equal(content.height, 0);
+  assert.equal(bar.height, 60 - STRIP_HEIGHT, 'the bar takes what is left');
+  assert.equal(bar.y + bar.height, 60, 'and still reaches the bottom of the window');
 });
 
 test('a size that is not a pixel count is refused', () => {
@@ -124,14 +146,17 @@ test('a tab the strip does not carry is refused before either collaborator runs'
   assert.throws(() => createChrome({ host: { activate: () => {} }, hideAll: 'all' }), ChromeError);
 });
 
-test("the page paints a strip whose heights and ids are the model's", () => {
+test("the page paints a strip, a bar and a drawer at the heights the model reserves", () => {
   const stripHeight = PAGE.match(/--strip-height:\s*(\d+)px/);
   const barHeight = PAGE.match(/--bar-height:\s*(\d+)px/);
+  const logHeight = PAGE.match(/--log-height:\s*(\d+)px/);
 
   assert.ok(stripHeight, 'the page names the height it paints the strip at');
   assert.equal(Number(stripHeight[1]), STRIP_HEIGHT, 'the strip painted is the strip reserved');
   assert.ok(barHeight, 'the page names the height it paints the bar at');
   assert.equal(Number(barHeight[1]), BAR_HEIGHT, 'the bar painted is the bar reserved');
+  assert.ok(logHeight, 'the page names the height it paints the drawer at');
+  assert.equal(Number(logHeight[1]), LOG_HEIGHT, 'the drawer painted is the drawer reserved');
 
   const ids = [...PAGE.matchAll(/data-tab="([^"]+)"/g)].map(([, id]) => id);
   assert.deepEqual(ids, stripTabs().map((tab) => tab.id), 'one button per tab, in strip order');
@@ -146,10 +171,21 @@ test("the page hears the bar's reports over the one bridge rather than asking a 
   assert.doesNotMatch(PAGE, /fetch\(|XMLHttpRequest/, 'no service is reached from the page');
 });
 
+test('the drawer is closed until the window says otherwise, and asks before it shows anything', () => {
+  assert.match(PAGE, /<section id="logpane"[^>]*hidden/, 'the pane starts hidden');
+  assert.match(PAGE, /id="log-toggle"[^>]*aria-pressed="false"/, 'and so does its button');
+  assert.match(PAGE, /skipparr\?\.onLog\?\.\(/, 'it hears the drawer from the window');
+  assert.match(PAGE, /skipparr\?\.log\?\.\(/, 'it asks the window to open or close it');
+  assert.match(PAGE, /skipparr\?\.restart\?\.\(/, 'and asks for a restart by service id');
+});
+
 test("the preload exposes one bridge, one request and one subscription, on the model's names", () => {
   assert.match(PRELOAD, new RegExp(`exposeInMainWorld\\('${BRIDGE_NAME}'`), 'the page finds one name');
   assert.match(PRELOAD, new RegExp(`send\\('${ACTIVATE_CHANNEL}'`), 'on the channel the main process listens to');
   assert.match(PRELOAD, new RegExp(`on\\('${STATUS_CHANNEL}'`), "on the channel the bar's reports arrive on");
+  assert.match(PRELOAD, new RegExp(`on\\('${LOG_CHANNEL}'`), 'and on the one the drawer arrives on');
+  assert.match(PRELOAD, new RegExp(`send\\('${RESTART_CHANNEL}'`), 'one restart, by service id');
+  assert.match(PRELOAD, new RegExp(`send\\('${PANE_CHANNEL}'`), 'and one drawer, open or closed');
   assert.match(PRELOAD, /require\('electron'\)/, 'a sandboxed preload loads the electron module');
 
   // The page asks with one verb and cannot reach anything else; the one channel it hears is the
@@ -173,5 +209,9 @@ test('main hands the preload to its own page and never to a service view', () =>
   assert.match(MAIN, /ipcMain\.on\(ACTIVATE_CHANNEL/);
   assert.match(MAIN, /event\.sender !== mainWindow\.webContents/, 'only our own page may activate');
   assert.match(MAIN, /createChrome\(/);
-  assert.match(MAIN, /chromeBounds\(width, height\)\.content/, 'a view fills the content area only');
+  assert.match(
+    MAIN,
+    /chromeBounds\(width, height, \{ log: logOpen \? LOG_HEIGHT : 0 \}\)\.content/,
+    'a view fills the content area only, the drawer included',
+  );
 });

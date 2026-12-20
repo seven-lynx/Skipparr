@@ -44,4 +44,21 @@ contextBridge.exposeInMainWorld('skipparr', {
 
     ipcRenderer.on('skipparr:about', (_event, facts) => handler(facts));
   },
+
+  /**
+   * Hear the log drawer: whether it is open, which service is on screen, and that service's
+   * redacted tail. The window answers with its own state rather than the state the page asked
+   * for, so a click that changed nothing cannot leave the page believing it did.
+   */
+  onLog: (handler) => {
+    if (typeof handler !== 'function') return;
+
+    ipcRenderer.on('skipparr:log', (_event, state) => handler(state));
+  },
+
+  /** Ask the window to start `id` again. One service, named; the page cannot name two. */
+  restart: (id) => ipcRenderer.send('skipparr:restart', id),
+
+  /** Ask the window to open or close the log drawer. */
+  log: (open) => ipcRenderer.send('skipparr:pane', open === true),
 });
