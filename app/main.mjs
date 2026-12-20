@@ -1,4 +1,13 @@
-import { app, BrowserWindow, WebContentsView } from 'electron';
+import { join } from 'node:path';
+import { app, BrowserWindow, Menu, Tray, WebContentsView, nativeImage } from 'electron';
+import {
+  applyStartAtLogin,
+  claimSingleInstance,
+  createQuitPath,
+  createTray,
+  hideOnClose,
+  revealWindow,
+} from './lifecycle.mjs';
 import { WEB_PREFERENCES, applyPolicy } from './policy.mjs';
 import { PREFERRED } from './services/layout.mjs';
 import { createTabHost } from './tabs.mjs';
@@ -11,17 +20,36 @@ import { createTabHost } from './tabs.mjs';
  * rebuild cannot hand the user a different Chromium than the one the suite was proven against.
  *
  * The window carries one tab per service. A view is created the first time its tab is activated
- * and reused after, so an unused tab costs nothing. The preferences every view is given, the
- * tray and the quit path that stops the three children hang off this file as their steps land:
- * they decide what else the window carries, and they do not create a second one.
+ * and reused after, so an unused tab costs nothing. One process owns the window, the tray and
+ * the services: a second launch raises the first window and exits, closing the window hides it
+ * to the tray, and the tray's Quit stops every service before the app is allowed to quit. The
+ * decisions themselves live in `lifecycle.mjs`; this file hands Electron's objects to them.
  *
  * `npm test` never imports this file. A test that launched Electron would open a window, so the
  * suite reads the pin and the entry path from `package.json` instead, and the tab model is
  * proven with a view constructor handed in rather than with `WebContentsView`.
  */
 
+/** Our own facts live under `%LOCALAPPDATA%\Skipparr`, never in the checkout. */
+const ROOT = join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Skipparr');
+
+/**
+ * The services this process stops on quit, registered as each supervisor starts.
+ *
+ * A service that never started is not in the list, so quitting asks only the ones that own a
+ * process. The quit path stops each before it quits the app.
+ */
+const services = [];
+
+/** Stops every service and then quits; installed for the tray and for an OS shutdown alike. */
+const quitPath = createQuitPath({ app, services });
+quitPath.install();
+
 /** Held so a second window is never created, and so `closed` can release the first. */
 let mainWindow = null;
+
+/** Held for the process lifetime so the tray icon is not collected while it is the way back. */
+let tray = null;
 
 /** The content area, which is the whole window until the chrome steps take a strip off the top. */
 function place(window, view) {
@@ -97,13 +125,45 @@ function createWindow() {
     mainWindow = null;
   });
 
+  hideOnClose({ window: mainWindow, isQuitting: quitPath.isQuitting });
   attachTabs(mainWindow, PREFERRED);
 
   return mainWindow;
 }
 
-app.whenReady().then(createWindow);
+/**
+ * The tray: the way back to a hidden window, and the one Quit that stops the services first.
+ *
+ * The icon is created with the app rather than loaded from the checkout so a fresh clone has
+ * no asset to find before the window opens.
+ */
+function createAppTray() {
+  tray = createTray({
+    Tray,
+    Menu,
+    icon: nativeImage.createEmpty(),
+    onShow: () => revealWindow(mainWindow),
+    onQuit: () => {
+      void quitPath.quit();
+    },
+  });
 
-app.on('window-all-closed', () => {
-  app.quit();
-});
+  return tray;
+}
+
+if (
+  claimSingleInstance({
+    app,
+    reveal: () => revealWindow(mainWindow),
+  })
+) {
+  app.whenReady().then(() => {
+    applyStartAtLogin({ root: ROOT, app });
+    createWindow();
+    createAppTray();
+  });
+
+  app.on('window-all-closed', () => {
+    void quitPath.quit();
+  });
+}

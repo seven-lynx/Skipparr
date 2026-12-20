@@ -1,5 +1,6 @@
 import { spawn as spawnProcess } from 'node:child_process';
 import { dirname } from 'node:path';
+import { redact } from '../logs.mjs';
 
 /**
  * The supervisor: one service, one process, one port, and an answer from the service itself.
@@ -131,7 +132,12 @@ export function createSupervisor({
   let live = null;
   let lines = [];
 
-  /** Keeps the tail of one stream, line by line, so a failure can quote the child's own words. */
+  /**
+   * Keeps the tail of one stream, line by line, so a failure can quote the child's own words.
+   *
+   * The words are redacted as they arrive: the tail is returned, in the status and in a start
+   * failure, and a secret a service printed about itself must not be what the window quotes.
+   */
   function watch(stream) {
     if (!stream || typeof stream.on !== 'function') return;
 
@@ -151,7 +157,7 @@ export function createSupervisor({
   function note(line) {
     if (line.trim() === '') return;
 
-    lines.push(line);
+    lines.push(redact(line));
     if (lines.length > tail) lines.splice(0, lines.length - tail);
   }
 

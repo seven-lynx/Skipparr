@@ -433,3 +433,19 @@ What a driver for other people needs that a driver for one person does not.
 
 Out of scope: any new capability. This phase hardens and documents what exists, and a
 finding that needs a feature becomes a step in the phase that owns it.
+
+### Phase 8: What never landed
+
+Three steps of the window phase were recorded done and their commits never reached the main
+branch: the log tail and its redaction, the lifecycle, and the first-run wizard. The fold
+counts a step's `done` and reads no delivery, so the boxes stayed ticked while the files were
+absent from the tree. This phase is those modules landed with the tests that prove them.
+
+- The log tail keeps the last lines of a service's log, and the supervisor redacts a line before it enters the tail it returns
+- The lifecycle decisions land: a second launch raises the first window, closing hides to the tray, and Quit stops every child
+- The first-run wizard asks three questions, refuses a media root that is not a directory, and ends in a provisioning plan
+- The roadmap names this phase, so a reader is not sent looking for a file this tree had not got
+
+Out of scope: any new capability, or a caller invented for a recovered module. Each module lands
+with its own tests and the interface it was written against; wiring the wizard to the services it
+provisions belongs to the phase that composes the shell.
