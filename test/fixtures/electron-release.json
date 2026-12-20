@@ -1,0 +1,29 @@
+{
+  "tag_name": "v45.8.2",
+  "target_commitish": "45-x-y",
+  "name": "electron v45.8.2",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-18T01:50:45Z",
+  "published_at": "2026-12-18T04:10:59Z",
+  "assets": [
+    {
+      "name": "chromedriver-v45.8.2-darwin-arm64.zip",
+      "content_type": "application/zip",
+      "size": 21197033,
+      "digest": "sha256:1beae47cfd6a3f9a1b3a5f0f6a1c9be9d0b8e4d3c2a1f0e9d8c7b6a5f4e3d2c1"
+    },
+    {
+      "name": "electron-v45.8.2-linux-x64.zip",
+      "content_type": "application/zip",
+      "size": 115179013,
+      "digest": "sha256:21535d2bd232a95f2efec92e6470fc58318dc1bec5bcae4d99c56d376abd7671"
+    },
+    {
+      "name": "electron-v45.8.2-win32-x64.zip",
+      "content_type": "application/zip",
+      "size": 118972509,
+      "digest": "sha256:e73a2d50fbd106aed727976b319ea18d9d095703e6e2cc43f79c25ef0e9e8878"
+    }
+  ]
+}
