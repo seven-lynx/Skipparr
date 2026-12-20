@@ -594,6 +594,94 @@ export async function provisionDownloadClients({
 }
 
 /**
+ * The order the plan's calls run in, whatever order a person answered the questions.
+ *
+ * Prowlarr's applications come first because they are what carries an indexer into the other
+ * two; the root folder and the quality profile next, because a service with nowhere to put a
+ * release is the state this product exists to avoid; and the download client last, because it is
+ * the one call that carries a credential and the one that fails when the client is not running.
+ */
+export const PROVISION_ORDER = Object.freeze([
+  'prowlarrApps',
+  'rootFolders',
+  'qualityProfiles',
+  'downloadClients',
+]);
+
+/**
+ * The plan `app/wizard.mjs` answered, executed in dependency order and answered row by row.
+ *
+ * The order is this module's rather than the answers': the plan names the four facts the screen
+ * promises, and this is the sequence that makes them true. A call that refuses becomes a row
+ * instead of an exception, so the readback still runs and names the piece that is missing - a
+ * half-built chain is exactly what the screen exists to show. Nothing here reports what it wrote:
+ * the credentials travel into the two services' own APIs and the rows carry what those APIs
+ * answered, which is the one thing a later read-back can compare against.
+ *
+ * A plan this product cannot execute - no media root, no download client, a step it has never
+ * heard of - is refused before any service is asked, because that is a caller's mistake rather
+ * than a service's, and a row would hide it behind an outstanding piece.
+ */
+export async function provisionFromPlan({ root, ports = DEFAULT_PORTS, plan, http = HTTP } = {}) {
+  if (typeof root !== 'string' || root === '') {
+    throw new WiringError('wiring plan', 'was given no root to read config.xml from');
+  }
+  if (plan === null || typeof plan !== 'object' || Array.isArray(plan)) {
+    throw new WiringError('wiring plan', 'was given no provisioning plan');
+  }
+  if (typeof plan.mediaRoot !== 'string' || plan.mediaRoot.trim() === '') {
+    throw new WiringError('wiring plan', `was given a plan with no media root (${String(plan.mediaRoot)})`);
+  }
+  if (plan.downloadClient === null || typeof plan.downloadClient !== 'object' || Array.isArray(plan.downloadClient)) {
+    throw new WiringError('wiring plan', 'was given a plan with no download client');
+  }
+
+  const asked = Array.isArray(plan.steps) && plan.steps.length > 0 ? plan.steps : PROVISION_ORDER;
+  const unknown = asked.filter((step) => !PROVISION_ORDER.includes(step));
+  if (unknown.length > 0) {
+    throw new WiringError('wiring plan', `names a step this product cannot run (${unknown.join(', ')})`);
+  }
+  const ordered = PROVISION_ORDER.filter((step) => asked.includes(step));
+
+  const phases = [
+    { steps: ['prowlarrApps'], run: () => provisionProwlarrApps({ root, ports, http }) },
+    {
+      steps: ['rootFolders', 'qualityProfiles'],
+      run: () =>
+        provisionServiceDefaults({
+          root,
+          ports,
+          http,
+          mediaRoot: plan.mediaRoot,
+          profileName: plan.profileName ?? DEFAULT_QUALITY_PROFILE,
+        }),
+    },
+    { steps: ['downloadClients'], run: () => provisionDownloadClients({ root, ports, http, downloadClient: plan.downloadClient }) },
+  ];
+
+  const rows = [];
+  for (const phase of phases) {
+    const wanted = phase.steps.filter((step) => ordered.includes(step));
+    if (wanted.length === 0) continue;
+
+    let answer;
+    try {
+      answer = await phase.run();
+    } catch (error) {
+      const problem = error?.message ?? String(error);
+      for (const step of wanted) rows.push({ step, ok: false, problem, answer: null });
+      continue;
+    }
+
+    // The root folder and the profile come from one call, so both rows carry its answer rather
+    // than one of them claiming a result the other cannot see.
+    for (const step of wanted) rows.push({ step, ok: true, problem: null, answer });
+  }
+
+  return { rows, ok: rows.every((row) => row.ok) };
+}
+
+/**
  * The four facts the wizard promised, in the order the screen shows them.
  *
  * Each fact is one row of the wiring screen; its id is also the name the provisioning plan

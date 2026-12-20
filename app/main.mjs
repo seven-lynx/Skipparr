@@ -23,6 +23,7 @@ import {
 } from './policy.mjs';
 import { workingSetBytes } from './memory.mjs';
 import { pollServices } from './services/poll.mjs';
+import { provisionFromPlan } from './services/wiring.mjs';
 import { createTabHost } from './tabs.mjs';
 import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
 
@@ -141,6 +142,15 @@ let logOpen = false;
 
 /** Re-places every view a launch built; `attachTabs` fills it in, and before that there is nothing. */
 let relayout = () => {};
+
+/**
+ * What the launch answered, once `boot` returned: its rows and the ports it allocated.
+ *
+ * Held as the promise rather than its value, because the window is up before the services are:
+ * an answer typed while they are still starting waits for them instead of provisioning against
+ * the ports a free machine would have used.
+ */
+let launch = null;
 
 /**
  * The rectangle a service view fills: the content area `chrome.mjs` lays out - the whole window
@@ -348,8 +358,36 @@ async function startServices(window) {
     // refuses; the tabs are what presents a service, not what makes it readable.
     startPolling(window, launched.services);
     chrome = attachTabs(window, launched.ports);
+
+    return launched;
   } catch (error) {
     console.error(`boot: ${error.message}`);
+
+    return null;
+  }
+}
+
+/**
+ * Executes the plan the first run answered, against the services this launch started.
+ *
+ * The order is the wiring layer's, not the order a person answered: Prowlarr's applications,
+ * then the root folder and the quality profile, then the download client, over the ports `boot`
+ * allocated and the root this build owns. A call that refuses is a row there rather than an
+ * exception here, so one unreachable service does not abandon the other three pieces - and the
+ * credentials in this plan reach Radarr and Sonarr through their APIs and nothing else, because
+ * the plan is the state machine's and the state file kept only the root, the kind and the URL.
+ *
+ * The launch is awaited rather than assumed: an answer typed before `boot` returned waits for the
+ * services it is about, and a launch that refused is provisioned against the ports a free
+ * machine would have used, which is where those services are not.
+ */
+async function runPlan(plan) {
+  const launched = launch === null ? null : await launch;
+
+  const wired = await provisionFromPlan({ root: ROOT, ports: launched?.ports, plan });
+
+  for (const row of wired.rows) {
+    if (row.ok === false) console.error(`wiring ${row.step}: ${row.problem}`);
   }
 }
 
@@ -506,8 +544,9 @@ if (
       const target = mainWindow;
       if (target === null || event.sender !== target.webContents) return;
 
+      let answered;
       try {
-        runWizard({ root: ROOT, answers });
+        answered = runWizard({ root: ROOT, answers });
       } catch (error) {
         if (!(error instanceof WizardError)) console.error(`wizard: ${error.message}`);
 
@@ -522,12 +561,20 @@ if (
       }
 
       target.webContents.send(WIZARD_CHANNEL, { state: 'answered' });
+
+      // A launch that was already answered has no credentials to hand the services - the state
+      // file keeps the root, the kind and the URL and never the password - so only a first run
+      // executes the plan.
+      const plan = answered.plan ?? null;
+      if (answered.firstRun === true) {
+        void runPlan(plan).catch((error) => console.error(`wiring: ${error.message}`));
+      }
     });
 
     const window = createWindow();
     createAppTray();
 
-    void startServices(window);
+    launch = startServices(window);
   });
 
   app.on('window-all-closed', () => {
