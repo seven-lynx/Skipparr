@@ -5,10 +5,19 @@ name: release
 # on demand, and the release job gated on the watcher's own exit code. Nothing moved is exit 3, a
 # green run with no commit and no output; anything else that is not 0 fails the watch job, so the
 # release job never starts from a red comparison.
+#
+# A dispatch that names a version is the first release, which is the one release a movement cannot
+# start: the pin is current because nothing was ever published. There the watcher's exit code is not
+# the gate - the selftest is - and the version is the number the person dispatched with.
 on:
   schedule:
     - cron: '0 */6 * * *'
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'The version a first release is published at, for example 0.1.0. Leave it empty to watch only.'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -49,7 +58,7 @@ jobs:
   release:
     name: release
     needs: watch
-    if: needs.watch.outputs.moved == 'true'
+    if: needs.watch.outputs.moved == 'true' || inputs.version != ''
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -63,4 +72,4 @@ jobs:
       - name: verify, package, selftest, pin, bump, publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/release.mjs --publish
+        run: node scripts/release.mjs --publish ${{ inputs.version != '' && format('--first {0}', inputs.version) || '' }}

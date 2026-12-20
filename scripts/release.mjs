@@ -98,6 +98,55 @@ export function writtenPin(pin, moved, { generated }) {
 }
 
 /**
+ * The pin a first release carries: the one already there, re-stamped with the day it is released.
+ *
+ * `writtenPin` refuses an empty movement because a republish of the three versions already
+ * published says nothing, and that refusal stays. A first release is not a republish: nothing moved
+ * because nothing was ever released, so the pin travels as it stands and only its date changes.
+ */
+export function keptPin(pin, { generated }) {
+  if (typeof generated !== 'string' || !DAY.test(generated)) {
+    throw new ReleaseError('generated', `is not a YYYY-MM-DD date (${generated})`);
+  }
+
+  return validatePin({ generated, apps: pin.apps });
+}
+
+/** A version as three numbers, so "newer" is a comparison rather than a string that sorts oddly. */
+function parts(version) {
+  return version.split('.').map(Number);
+}
+
+/**
+ * The version a first release publishes at, named by a person rather than walked.
+ *
+ * `bumpVersion` walks one patch and nothing else, because an automated bump that could take a minor
+ * would be the pipeline deciding what a version means. A first release has no movement to walk from,
+ * so a person names the number and this refuses one that is not newer than the shell's - which is
+ * also the cheap guard against cutting the same release twice, since a released version is already
+ * the shell's. `gh release create` is the second guard, and it is the remote's answer.
+ */
+export function namedVersion(version, { shell }) {
+  if (typeof version !== 'string' || !VERSION.test(version)) {
+    throw new ReleaseError('version', `is not three dotted numbers (${version})`);
+  }
+  if (typeof shell !== 'string' || !VERSION.test(shell)) {
+    throw new ReleaseError('shell', `is not three dotted numbers (${shell})`);
+  }
+
+  const [major, minor, patch] = parts(version);
+  const [wasMajor, wasMinor, wasPatch] = parts(shell);
+  const newer =
+    major > wasMajor || (major === wasMajor && (minor > wasMinor || (minor === wasMinor && patch > wasPatch)));
+
+  if (!newer) {
+    throw new ReleaseError('version', `${version} is not newer than the shell's ${shell}`);
+  }
+
+  return version;
+}
+
+/**
  * The run: five stages, one commit, one release, in an order that cannot be shuffled.
  *
  * `root` is the checkout. Everything a stage needs is derived from it or handed in, and the two
@@ -109,7 +158,8 @@ export function writtenPin(pin, moved, { generated }) {
 export async function runRelease({
   root,
   pin,
-  moved,
+  moved = [],
+  version = null,
   clock = () => new Date(),
   get = fetch,
   install = installAll,
@@ -118,6 +168,7 @@ export async function runRelease({
   build = buildArtifacts,
   commit,
   publish,
+  exists = null,
   log = () => {},
 }) {
   if (typeof commit !== 'function') {
@@ -133,12 +184,20 @@ export async function runRelease({
   const shellBefore = readFileSync(shellFile);
 
   const shell = JSON.parse(shellBefore.toString('utf8'));
-  const version = bumpVersion(shell.version);
-  const nextPin = writtenPin(pin, moved, { generated: dayOf(clock()) });
+  const released = version === null ? bumpVersion(shell.version) : namedVersion(version, { shell: shell.version });
+  const nextPin =
+    version === null
+      ? writtenPin(pin, moved, { generated: dayOf(clock()) })
+      : keptPin(pin, { generated: dayOf(clock()) });
   const named = SERVICES.map((service) => `${service} ${nextPin.apps[service].version}`).join(', ');
 
-  log(`${moved.length} feed(s) moved: ${named}`);
-  log(`version ${shell.version} -> ${version}`);
+  if (typeof exists === 'function' && (await exists(`v${released}`))) {
+    throw new ReleaseError('tag', `v${released} is already on the remote, so a release would republish`);
+  }
+
+  if (moved.length === 0) log(`first release at ${released}: the pin as it stands (${named})`);
+  else log(`${moved.length} feed(s) moved: ${named}`);
+  log(`version ${shell.version} -> ${released}`);
 
   const vendor = join(root, 'vendor');
   const buildDir = join(root, 'build');
@@ -149,7 +208,7 @@ export async function runRelease({
   try {
     // Written before the tree because the tree and both artefact names carry it. A stage below
     // that refuses restores these bytes, so this is not a bump until the gate has agreed.
-    writeFileSync(shellFile, `${JSON.stringify({ ...shell, version }, null, 2)}\n`, 'utf8');
+    writeFileSync(shellFile, `${JSON.stringify({ ...shell, version: released }, null, 2)}\n`, 'utf8');
 
     log(`fetching ${SERVICES.length} pinned archives into ${vendor}`);
     await install(nextPin, { root: vendor, get, log });
@@ -181,20 +240,20 @@ export async function runRelease({
 
   const sha = await commit({
     files: ['upstream.json', 'package.json'],
-    message: `chore(release): pin ${named} and bump to ${version}`,
+    message: `chore(release): pin ${named} and bump to ${released}`,
   });
   log(`committed ${sha}`);
 
   const published = await publish({
-    tag: `v${version}`,
-    title: `Skipparr ${version}`,
+    tag: `v${released}`,
+    title: `Skipparr ${released}`,
     target: sha,
-    notes: releaseNotes({ version, pin: nextPin }),
+    notes: releaseNotes({ version: released, pin: nextPin }),
     files: [artifacts.installer, artifacts.portable],
   });
-  log(`published v${version} at ${sha}`);
+  log(`published v${released} at ${sha}`);
 
-  return { version, pin: nextPin, artifacts, sha, published };
+  return { version: released, pin: nextPin, artifacts, sha, published };
 }
 
 /** `radarr` as the notes write it: the program's own name rather than a slug. */
@@ -242,6 +301,13 @@ export function releaseNotes({ version, pin }) {
     'The corresponding source of each program is the commit named above it, which is the source',
     'offer these notes answer.',
     '',
+    // `docs/plan.md` keeps signing the first release open and defaults to publishing it unsigned.
+    // This paragraph is what changes when a certificate is bought, so it states what the bytes are
+    // rather than promising what they are not: Windows says it anyway, and this says it first.
+    'This build is unsigned: neither the installer nor the portable zip carries a code-signing',
+    'certificate, so Windows may warn on the first run. The certificate is a purchase, and this',
+    'release was published without one.',
+    '',
     'Skipparr is not affiliated with, endorsed by, or supported by the Radarr, Sonarr or Prowlarr',
     'projects.',
   );
@@ -258,15 +324,18 @@ export function releaseNotes({ version, pin }) {
  * the pin and the shell version are read and neither is written - the only thing this function
  * produces is text.
  */
-export function dryRun({ root, pin, moved, clock = () => new Date() }) {
+export function dryRun({ root, pin, moved = [], version = null, clock = () => new Date() }) {
   const shell = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  const version = bumpVersion(shell.version);
-  const nextPin = writtenPin(pin, moved, { generated: dayOf(clock()) });
-  const built = artifactsFor({ version });
+  const released = version === null ? bumpVersion(shell.version) : namedVersion(version, { shell: shell.version });
+  const nextPin =
+    version === null
+      ? writtenPin(pin, moved, { generated: dayOf(clock()) })
+      : keptPin(pin, { generated: dayOf(clock()) });
+  const built = artifactsFor({ version: released });
   const changed = new Set(moved.map((entry) => entry.service));
 
   const lines = [
-    `would release ${version} (the shell says ${shell.version}), pin generated ${nextPin.generated}`,
+    `would release ${released} (the shell says ${shell.version}), pin generated ${nextPin.generated}`,
     `would download ${SERVICES.length} pinned archives:`,
   ];
 
@@ -276,9 +345,9 @@ export function dryRun({ root, pin, moved, clock = () => new Date() }) {
   }
 
   lines.push('would build:', `  ${built.installer}`, `  ${built.portable}`, 'would publish these notes:', '');
-  lines.push(releaseNotes({ version, pin: nextPin }).trimEnd());
+  lines.push(releaseNotes({ version: released, pin: nextPin }).trimEnd());
 
-  return { version, pin: nextPin, artifacts: { installer: built.installer, portable: built.portable }, lines };
+  return { version: released, pin: nextPin, artifacts: { installer: built.installer, portable: built.portable }, lines };
 }
 
 /** A child's exit code and its output, kept for the refusal when the code is not zero. */
@@ -314,6 +383,20 @@ async function runOrRefuse(run, argv) {
   }
 
   return stdout;
+}
+
+/**
+ * Whether the remote already carries a tag, asked before anything is downloaded.
+ *
+ * `gh release create` refuses a tag that exists too, but by then the pin is committed and pushed,
+ * and a refusal after the commit is the state this pipeline exists to avoid. One `git ls-remote` is
+ * cheaper than that state, so the question is asked first.
+ */
+export function remoteTag({ run = spawnProcess } = {}) {
+  return async (tag) => {
+    const out = await runOrRefuse(run, ['git', 'ls-remote', '--tags', 'origin', tag]);
+    return out.trim() !== '';
+  };
 }
 
 /**
@@ -369,28 +452,41 @@ export function ghRelease({ run = spawnProcess } = {}) {
   };
 }
 
-/** The CLI: `node scripts/release.mjs --publish` is the release job, `--dry-run` prints what it would do. */
+/**
+ * The CLI: `node scripts/release.mjs --publish` is the release job, `--dry-run` prints what it
+ * would do, and `--first <version>` is the one release a pin nobody has moved can still take.
+ */
 async function main(argv) {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const dry = argv.includes('--dry-run');
+  const at = argv.indexOf('--first');
+  const first = at === -1 ? null : argv[at + 1];
 
   if (!dry && !argv.includes('--publish')) {
-    console.error('usage: node scripts/release.mjs --publish | --dry-run');
+    console.error('usage: node scripts/release.mjs --publish | --dry-run [--first <version>]');
+    process.exitCode = 2;
+    return;
+  }
+  if (at !== -1 && (typeof first !== 'string' || first === '' || first.startsWith('--'))) {
+    console.error('usage: node scripts/release.mjs --publish | --dry-run [--first <version>]');
     process.exitCode = 2;
     return;
   }
 
   try {
     const pin = readPin(join(root, 'upstream.json'));
-    const { moved } = await watchFeeds(pin, { get: feedClient(), log: (line) => console.log(line) });
+    // A first release is not a comparison. The pin is current because nothing was ever released,
+    // so the feeds are not read at all and the gate is the only thing that decides.
+    const { moved } =
+      first === null ? await watchFeeds(pin, { get: feedClient(), log: (line) => console.log(line) }) : { moved: [] };
 
-    if (moved.length === 0) {
+    if (first === null && moved.length === 0) {
       console.log('nothing moved, so nothing is published');
       return;
     }
 
     if (dry) {
-      for (const line of dryRun({ root, pin, moved }).lines) console.log(line);
+      for (const line of dryRun({ root, pin, moved, version: first }).lines) console.log(line);
       return;
     }
 
@@ -398,9 +494,11 @@ async function main(argv) {
       root,
       pin,
       moved,
+      version: first,
       build: (manifest, options) => buildArtifacts(manifest, { ...options, builder: electronBuilder({ root }) }),
       commit: gitCommit(),
       publish: ghRelease(),
+      exists: remoteTag(),
       log: (line) => console.log(line),
     });
   } catch (error) {
