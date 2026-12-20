@@ -6,8 +6,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
  *
  * `upstream.json` is the only place an upstream version lives: three services, the exact
  * Windows archive each one ships, the digest of those bytes, and the commit the release was
- * cut from. Nothing here reaches the network - the recorded payload in `test/fixtures/` is
- * what proves the parser, and `scripts/fetch.mjs` is what hashes real bytes against the pin.
+ * cut from. The recorded payload in `test/fixtures/` is what proves the parser, and
+ * `scripts/fetch.mjs` is what hashes real bytes against the pin. The one network call is the
+ * watcher's, and its client is injected: the CLI hands it `fetch`, the suite hands it a fake.
  */
 
 /** The three services this product ships, in the order the pin names them. */
@@ -208,13 +209,136 @@ export function pinFromRelease(repo, payload) {
   return { repo, ...parseRelease(payload) };
 }
 
-/** The CLI: `node scripts/upstream.mjs` prints the pin, `--check` is the exit code. */
-function main(argv) {
+/**
+ * GitHub's latest-release endpoint for a pinned repository.
+ *
+ * Derived from the pin's `repo` rather than stored, for the same reason a download URL is:
+ * a second copy of the repository name could disagree with the first.
+ */
+export function latestUrl(app) {
+  return `https://api.github.com/repos/${app.repo}/releases/latest`;
+}
+
+/**
+ * The exit code a scheduled run reads when the three feeds still match the pin.
+ *
+ * It is not a failure. Nothing moved is a green run with no commit and no output, which is why
+ * the watcher tells it apart from the `1` every other refusal in this file exits with.
+ */
+export const UNMOVED = 3;
+
+/**
+ * A feed this module will not read: a status, bytes that are not JSON, or bytes that are not a
+ * release. Named after the service, so a red run says which repository answered what.
+ */
+export class WatchError extends Error {
+  constructor(service, problem) {
+    super(`${service}: ${problem}`);
+    this.name = 'WatchError';
+    this.service = service;
+  }
+}
+
+/**
+ * One repository's latest release, read as the pin entry it would produce.
+ *
+ * The client is injected - `fetch` in the CLI, a fake in the suite - and the shape it answers is
+ * a web `Response`, the same seam `scripts/fetch.mjs` takes for an archive. Everything after the
+ * call is `pinFromRelease`, so a feed is read by the code that reads a pin rather than by a
+ * second parser that could drift from it.
+ */
+export async function latestRelease(service, app, { get }) {
+  const url = latestUrl(app);
+
+  let response;
+  try {
+    response = await get(url);
+  } catch (error) {
+    throw new WatchError(service, `${url} could not be reached (${error.message})`);
+  }
+
+  if (!response || !response.ok) {
+    const status = response?.status === undefined ? 'nothing' : `HTTP ${response.status}`;
+    throw new WatchError(service, `${url} answered ${status}`);
+  }
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    throw new WatchError(service, `${url} answered bytes that are not JSON (${error.message})`);
+  }
+
+  try {
+    return pinFromRelease(app.repo, payload);
+  } catch (error) {
+    if (!(error instanceof PinError)) throw error;
+    throw new WatchError(service, `published a release this pin cannot read (${error.message})`);
+  }
+}
+
+/** The four facts a pin carries and a feed can move, version first because it is the one a person reads. */
+const MOVABLE = ['version', 'asset', 'sha256', 'commit'];
+
+/**
+ * The three feeds against the pin: what moved, and the code a schedule reads.
+ *
+ * A movement is any of the four facts a pin carries, not just the tag. A re-published archive
+ * under an unchanged tag is a digest the build would refuse, so it is a release the pipeline has
+ * to see; staying quiet about it would turn a refusal into a pin nobody moves. A feed that
+ * cannot be read is not a movement either - `latestRelease` has already refused, and a watcher
+ * that guessed would be worse than a red run.
+ *
+ * Nothing unmoved is printed. A scheduled run that talks on a quiet six hours is a mailbox
+ * nobody reads, and the exit code is the whole report.
+ */
+export async function watchFeeds(pin, { get, log = () => {} }) {
+  const moved = [];
+
+  for (const service of SERVICES) {
+    const pinned = pin.apps[service];
+    const release = await latestRelease(service, pinned, { get });
+    const fields = MOVABLE.filter((field) => pinned[field] !== release[field]);
+
+    if (fields.length === 0) continue;
+
+    log(`${service.padEnd(9)}${pinned.version} -> ${release.version} (${fields.join(', ')})`);
+    moved.push({ service, from: pinned, to: release, fields });
+  }
+
+  return { moved, code: moved.length === 0 ? UNMOVED : 0 };
+}
+
+/**
+ * The client the watcher uses: `fetch`, with the headers GitHub asks for and a token when the
+ * workflow has one. The token is read here and nowhere else - the stages never see it, so no log
+ * can print it and no test can carry one into a commit.
+ */
+function feedClient() {
+  const token = process.env.GITHUB_TOKEN;
+  const headers = { accept: 'application/vnd.github+json', 'user-agent': 'skipparr' };
+  if (typeof token === 'string' && token.trim() !== '') headers.authorization = `Bearer ${token.trim()}`;
+
+  return (url) => fetch(url, { headers });
+}
+
+/**
+ * The CLI: `node scripts/upstream.mjs` prints the pin, `--check` is the exit code of that read,
+ * and `--watch` is the scheduled comparison - exit 0 naming what moved, 3 when nothing did.
+ */
+async function main(argv) {
+  const watch = argv.includes('--watch');
   const check = argv.includes('--check');
   const file = fileURLToPath(new URL('../upstream.json', import.meta.url));
 
   try {
     const pin = readPin(file);
+
+    if (watch) {
+      const { code } = await watchFeeds(pin, { get: feedClient(), log: (line) => console.log(line) });
+      if (code !== 0) process.exitCode = code;
+      return;
+    }
 
     if (check) {
       console.log(`ok - ${SERVICES.length} pins, generated ${pin.generated}`);
@@ -229,12 +353,12 @@ function main(argv) {
     }
     console.log(`\n${SERVICES.length} pins, generated ${pin.generated}`);
   } catch (error) {
-    if (!(error instanceof PinError)) throw error;
+    if (!(error instanceof PinError) && !(error instanceof WatchError)) throw error;
     console.error(`refused: ${error.message}`);
     process.exit(1);
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main(process.argv.slice(2));
+  await main(process.argv.slice(2));
 }
