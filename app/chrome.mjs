@@ -37,6 +37,12 @@ export const ACTIVATE_CHANNEL = 'skipparr:activate';
  */
 export const STATUS_CHANNEL = 'skipparr:status';
 
+/**
+ * The channel our own page's panel arrives on: the version this build is running and the bytes
+ * its processes occupy, both read in the main process and pushed to the page.
+ */
+export const ABOUT_CHANNEL = 'skipparr:about';
+
 /** The one name the preload exposes to our page, and no service view is given it. */
 export const BRIDGE_NAME = 'skipparr';
 

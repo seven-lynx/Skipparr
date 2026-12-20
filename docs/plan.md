@@ -76,14 +76,16 @@ we would have to keep in step with their schema.
   strip shows. Pure, with the view constructor passed in.
 - `app/chrome.mjs`: the strip's buttons, the two heights and the rectangle a service view may
   fill, and the one activation that presents a view - or hides them all for our own page.
-- `app/preload.cjs`: our own page's one bridge - `activate(id)`, and the reports the bar hears.
-  Sandboxed, so CommonJS, and no service view is given it.
+- `app/preload.cjs`: our own page's one bridge - what the page asks for, and the answers the
+  window pushes to it. Sandboxed, so CommonJS, and no service view is given it.
 - `app/policy.mjs`: the loopback allowlist, the scheme our own page is served over and the
   `webPreferences` every view gets, as data, so a test reads them instead of a review trusting
   them.
 - `app/boot.mjs`: what a launch starts - the three services prepared from the vendor tree,
   started in pin order and handed to the quit path, with a refusal kept as a row.
 - `app/logs.mjs`: the log tail - a ring buffer over a service's own log file, redacted.
+- `app/memory.mjs`: the bytes Electron reports about this build's own processes, summed - what
+  About states, and `null` when nothing was measured.
 - `app/lifecycle.mjs`: single instance, tray, start at login, and the quit path that stops
   every child.
 - `app/wizard.mjs`: the first-run state machine, from three answers to a provisioning plan.

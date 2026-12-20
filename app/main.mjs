@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
-import { ACTIVATE_CHANNEL, STATUS_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
+import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, STATUS_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
@@ -20,6 +20,7 @@ import {
   chromeFile,
   isChromeUrl,
 } from './policy.mjs';
+import { workingSetBytes } from './memory.mjs';
 import { pollServices } from './services/poll.mjs';
 import { createTabHost } from './tabs.mjs';
 
@@ -315,8 +316,40 @@ async function pushStatus(window, services) {
 }
 
 /**
- * Keeps the bar honest for the life of the window: one read as soon as the launch returned, then
- * one every `POLL_MS`.
+ * Whether our own page is the one on screen: a presented service view covers it.
+ *
+ * `chrome` is null between the launch and the tab host, and that is still our own page - the
+ * window paints Skipparr before any service view exists.
+ */
+function showingOurPage() {
+  return chrome === null || chrome.active() === CHROME_TAB;
+}
+
+/**
+ * What this build measured about itself, pushed to our own page: the version it is running and
+ * the bytes its processes occupy.
+ *
+ * The panel is only worth painting while it is on screen, so a window sitting on a service tab
+ * asks Electron for its own metrics nothing at all. A reading Electron could not give is `null`,
+ * and the panel says unknown rather than a zero - the summing is `app/memory.mjs`'s, the unit is
+ * the page's, and this is only the handover.
+ */
+function pushAbout(window) {
+  if (!showingOurPage() || window.isDestroyed()) return;
+
+  let memory = null;
+  try {
+    memory = workingSetBytes(app.getAppMetrics());
+  } catch (error) {
+    console.error(`memory: ${error.message}`);
+  }
+
+  window.webContents.send(ABOUT_CHANNEL, { version: app.getVersion(), memory });
+}
+
+/**
+ * Keeps the bar and our own page honest for the life of the window: one read as soon as the
+ * launch returned, then one every `POLL_MS`.
  *
  * The first read is not awaited, so a service that is slow to answer does not hold up anything
  * else this launch does. The interval is held in `pollTimer` and ended by the quit path, because
@@ -325,6 +358,7 @@ async function pushStatus(window, services) {
 function startPolling(window, services) {
   const tick = () => {
     void pushStatus(window, services).catch((error) => console.error(`poll: ${error.message}`));
+    pushAbout(window);
   };
 
   stopPolling();

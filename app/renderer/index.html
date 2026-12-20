@@ -74,6 +74,25 @@
   #statusbar .dot-unknown { background: #5a5a64; }
   #statusbar .label { font-weight: 600; }
   #statusbar .version { color: #9a9aa6; font-variant-numeric: tabular-nums; }
+  /* Our own page: the surface a launch opens on, between the strip and the bar. A service view
+     covers this rectangle when its tab is presented; Skipparr's button is how it comes back. */
+  #page {
+    position: fixed;
+    inset: var(--strip-height) 0 var(--bar-height) 0;
+    box-sizing: border-box;
+    overflow: auto;
+    padding: 20px 24px;
+  }
+  .about { max-width: 520px; }
+  .about .row {
+    display: flex;
+    gap: 16px;
+    padding: 6px 0;
+    border-bottom: 1px solid #22222b;
+  }
+  .about .label { min-width: 96px; font-weight: 600; color: #d8d8de; }
+  .about .value { color: #9a9aa6; font-variant-numeric: tabular-nums; }
+  .about .note { color: #9a9aa6; margin: 10px 0 0; }
 </style>
 </head>
 <body>
@@ -88,24 +107,38 @@
     <button type="button" class="tab" data-tab="prowlarr" aria-pressed="false">Prowlarr</button>
   </nav>
   <div id="statusbar"></div>
+  <main id="page" aria-label="Skipparr"></main>
   <script type="module">
+    import { aboutMarkup } from './about.js';
     import { statusEntries, barMarkup } from './status.js';
 
     const strip = document.getElementById('strip');
     const bar = document.getElementById('statusbar');
+    const page = document.getElementById('page');
 
     /** Paint the bar from the reports the main process pushes. One function, one container. */
     window.renderStatus = (reports) => {
       bar.innerHTML = barMarkup(statusEntries(reports));
     };
 
+    /** Paint our own page from what the window measured: its version and its own bytes. */
+    window.renderAbout = (facts) => {
+      page.innerHTML = aboutMarkup(facts);
+    };
+
     // Before the first poll answers, every slot is the truth about that: three unknowns.
     window.renderStatus({});
+
+    // And our own page says unknown for the same reason, until the first reading arrives.
+    window.renderAbout({});
 
     // The window reads the three services and pushes the reports; this page formats them and
     // decides nothing. A document opened outside the window has no bridge, so it keeps the three
     // unknowns and asks nothing.
     globalThis.skipparr?.onStatus?.((reports) => window.renderStatus(reports));
+
+    // The same handover for our own page: the version and the bytes arrive as they are measured.
+    globalThis.skipparr?.onAbout?.((facts) => window.renderAbout(facts));
 
     /** The pressed button is the user's own statement; which view it presents is the window's. */
     const press = (id) => {

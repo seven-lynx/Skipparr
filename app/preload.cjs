@@ -9,8 +9,9 @@
  * two cannot drift.
  *
  * No service view is given this preload, and the bridge carries one request and one subscription
- * rather than a channel of them: a page that can ask which tab to show and hear what the three
- * services reported cannot read a file, spawn a process or reach a service's API on its own.
+ * per answer the window pushes rather than a channel of them: a page that can ask which tab to
+ * show and hear what the three services and this build reported cannot read a file, spawn a
+ * process or reach a service's API on its own.
  */
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -29,5 +30,18 @@ contextBridge.exposeInMainWorld('skipparr', {
     if (typeof handler !== 'function') return;
 
     ipcRenderer.on('skipparr:status', (_event, reports) => handler(reports));
+  },
+
+  /**
+   * Hear what the window measured about itself: the version it is running and the bytes its own
+   * processes occupy.
+   *
+   * One message per read, on the same fixed channel rule as the bar's: the page hears what the
+   * window chose to say and cannot subscribe to anything else.
+   */
+  onAbout: (handler) => {
+    if (typeof handler !== 'function') return;
+
+    ipcRenderer.on('skipparr:about', (_event, facts) => handler(facts));
   },
 });
