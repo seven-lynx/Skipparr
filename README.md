@@ -2,17 +2,40 @@
 
 Skipparr is a Windows desktop application that bundles three server applications - Radarr, Sonarr and Prowlarr - into one product with one window and a tab per service, and that rebuilds and republishes itself whenever any of the three upstreams publishes a new version. The services are shipped unmodified. Skipparr is the supervisor, the window, and the wiring between them.
 
-The plan is `docs/plan.md`. The record is `node rundown.mjs brief`, and every verb reads
-the show in `.rundown/`, which is local to this clone and never committed.
-
 ## Status
 
 ![progress](docs/badges/progress.svg)
 
-The count is rendered from `docs/platforms.json` and folded from the plan's segment pages; CI refuses a stale image.
+The count is rendered from `docs/platforms.json` and folded from the plan's segment pages; CI refuses a stale image. The plan is `docs/plan.md`. The record is `node rundown.mjs brief`, and every verb reads the show in `.rundown/`, which is local to this clone and never committed.
 
-## Releasing
+## What a person needs
 
-`node scripts/release.mjs --dry-run` walks the pipeline and prints what a release would download,
-build and publish. `--publish` is what `.github/workflows/release.yml` runs when a feed moved, and
-`docs/plan.md` owns the order.
+- Windows 10 22H2 or Windows 11, x64. Nothing else: no .NET install to find, no Node on the PATH, no console.
+- A download client they already run - qBittorrent, SABnzbd, NZBGet, Transmission or Deluge - reachable from this machine, with its URL, port and credentials to hand. Skipparr configures that client once; it never installs or manages one.
+- A media root on a local or network drive, or the appetite to pick one on the first run.
+- Optionally, indexer accounts. Without them Radarr and Sonarr run and find nothing, which is a state the status bar names rather than hides.
+
+A tagged release publishes the NSIS installer and the portable zip, which is the install path. Until this repository has one, build from a clone with the commands below.
+
+## Working on it
+
+Node 22 or newer (`package.json` asks for `>=22`), then:
+
+```powershell
+npm ci                    # electron and electron-builder, the only dependencies, and neither ships
+node scripts/fetch.mjs    # download the three pinned assets into vendor/, verifying each digest
+npm start                 # the shell, a tab per service
+npm test                  # the suite: node:test, no network, no real service, no window
+```
+
+`vendor/` is gitignored and rebuilt from the pin. `upstream.json` is the only place a version lives - the release, the Windows archive, its sha256 and the upstream commit it was built from, per service - and a download whose bytes disagree with it is refused before it reaches the tree.
+
+`node scripts/release.mjs --dry-run` walks the release pipeline and prints what a release would download, build and publish. `--publish` is what `.github/workflows/release.yml` runs when a feed moved, and `docs/plan.md` owns the order.
+
+## Licensing
+
+Skipparr is GPL-3.0: `LICENSE` carries the text and `package.json` says `GPL-3.0-only`. It redistributes three GPL-3.0 programs unmodified, so every release carries each program's own licence file and `THIRD-PARTY-NOTICES.md` names each program's repository, the exact source commit and its licence. That commit is also the answer to the source offer: the corresponding source of each bundled program is the commit its release was built from.
+
+The notices are rendered from the pin rather than typed by hand. `node scripts/notices.mjs` writes the file and `node scripts/notices.mjs --check` exits non-zero when it disagrees with `upstream.json`; the suite makes the same comparison, so a republish that forgets the file is red before it is published.
+
+Skipparr is not affiliated with, endorsed by, or supported by the Radarr, Sonarr or Prowlarr projects.
