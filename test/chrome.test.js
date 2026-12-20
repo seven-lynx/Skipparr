@@ -91,6 +91,7 @@ test('a size that is not a pixel count is refused', () => {
   for (const size of [['1440', 900], [1440, -1], [Number.NaN, 900], [1440, 12.5], [undefined, 900]]) {
     assert.throws(() => chromeBounds(...size), ChromeError);
   }
+});
 
 test("a service activation presents that tab's view, and Skipparr's presents none", () => {
   const { chrome, presented, hidden } = fakeChrome();
@@ -161,6 +162,4 @@ test('main hands the preload to its own page and never to a service view', () =>
   assert.match(MAIN, /event\.sender !== mainWindow\.webContents/, 'only our own page may activate');
   assert.match(MAIN, /createChrome\(/);
   assert.match(MAIN, /chromeBounds\(width, height\)\.content/, 'a view fills the content area only');
-});
-
 });
