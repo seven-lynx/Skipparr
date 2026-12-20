@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skipparr</title>
+<style>
+  /* The window's own chrome, dark like the shell. The bar is a strip at the bottom; the tabs
+     stack above it arrive with their own step. Nothing here is a design system: a dot per
+     service and the version the service named, in the order the strip shows them. */
+  :root { color-scheme: dark; }
+  body {
+    margin: 0;
+    background: #101014;
+    color: #d8d8de;
+    font: 12px/1.4 system-ui, sans-serif;
+  }
+  #statusbar {
+    position: fixed;
+    inset: auto 0 0 0;
+    display: flex;
+    gap: 24px;
+    align-items: center;
+    padding: 6px 14px;
+    background: #17171d;
+    border-top: 1px solid #26262e;
+  }
+  #statusbar .service { display: flex; align-items: center; gap: 6px; }
+  #statusbar .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #5a5a64; /* the unknown state is grey: not ok, not failed, not answered */
+  }
+  #statusbar .dot-ok { background: #3fb95f; }
+  #statusbar .dot-warn { background: #d8a520; }
+  #statusbar .dot-error { background: #e5534b; }
+  #statusbar .dot-unknown { background: #5a5a64; }
+  #statusbar .label { font-weight: 600; }
+  #statusbar .version { color: #9a9aa6; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+  <!-- The tab views are Electron's, placed over the rest of the window; this document is the
+       chrome beneath them, and the bar is what a user reads when a view is covered. -->
+  <div id="statusbar"></div>
+  <script type="module">
+    import { statusEntries, barMarkup } from './status.js';
+
+    const bar = document.getElementById('statusbar');
+
+    /** Paint the bar from the reports the main process pushes. One function, one container. */
+    window.renderStatus = (reports) => {
+      bar.innerHTML = barMarkup(statusEntries(reports));
+    };
+
+    // Before the first poll answers, every slot is the truth about that: three unknowns.
+    window.renderStatus({});
+  </script>
+</body>
+</html>
