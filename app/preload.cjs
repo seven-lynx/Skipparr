@@ -1,0 +1,64 @@
+/**
+ * Our own page's one bridge: the strip asks the window to present a tab, and the bar hears the
+ * reports the window read. That is all.
+ *
+ * This file is CommonJS on purpose. The page it belongs to is given `sandbox: true` like every
+ * other view, and Electron runs a sandboxed preload as plain script: `require` there can load
+ * the `electron` module and nothing else, and an `import` is refused. So the two channel names
+ * are spelled here as well as in `app/chrome.mjs`, and `test/chrome.test.js` reads both so the
+ * two cannot drift.
+ *
+ * No service view is given this preload, and the bridge carries one request and one subscription
+ * per answer the window pushes rather than a channel of them: a page that can ask which tab to
+ * show and hear what the three services and this build reported cannot read a file, spawn a
+ * process or reach a service's API on its own.
+ */
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('skipparr', {
+  /** Ask the window to present the tab `id`; the strip's buttons carry those ids. */
+  activate: (id) => ipcRenderer.send('skipparr:activate', id),
+
+  /**
+   * Hear the bar's reports: one message per read of the three services.
+   *
+   * The channel is fixed here rather than taken from the page, so a page can hear what the window
+   * chose to say and cannot subscribe to anything else. A handler that is not a function is
+   * ignored instead of becoming a `TypeError` inside Electron's own dispatch.
+   */
+  onStatus: (handler) => {
+    if (typeof handler !== 'function') return;
+
+    ipcRenderer.on('skipparr:status', (_event, reports) => handler(reports));
+  },
+
+  /**
+   * Hear what the window measured about itself: the version it is running and the bytes its own
+   * processes occupy.
+   *
+   * One message per read, on the same fixed channel rule as the bar's: the page hears what the
+   * window chose to say and cannot subscribe to anything else.
+   */
+  onAbout: (handler) => {
+    if (typeof handler !== 'function') return;
+
+    ipcRenderer.on('skipparr:about', (_event, facts) => handler(facts));
+  },
+
+  /**
+   * Hear the log drawer: whether it is open, which service is on screen, and that service's
+   * redacted tail. The window answers with its own state rather than the state the page asked
+   * for, so a click that changed nothing cannot leave the page believing it did.
+   */
+  onLog: (handler) => {
+    if (typeof handler !== 'function') return;
+
+    ipcRenderer.on('skipparr:log', (_event, state) => handler(state));
+  },
+
+  /** Ask the window to start `id` again. One service, named; the page cannot name two. */
+  restart: (id) => ipcRenderer.send('skipparr:restart', id),
+
+  /** Ask the window to open or close the log drawer. */
+  log: (open) => ipcRenderer.send('skipparr:pane', open === true),
+});

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { WEB_PREFERENCES, applyPolicy, isAllowedUrl } from '../app/policy.mjs';
+import {
+  CHROME_URL,
+  WEB_PREFERENCES,
+  applyPolicy,
+  chromeFile,
+  isAllowedUrl,
+  isChromeUrl,
+} from '../app/policy.mjs';
 
 /**
  * The shell's policy, proven as data.
@@ -73,6 +81,58 @@ test('only http on 127.0.0.1 is allowed', () => {
   }
 });
 
+test('our own page is this scheme and this host, and nothing else is', () => {
+  assert.equal(isChromeUrl(CHROME_URL), true);
+  assert.equal(isChromeUrl('app://skipparr/status.js'), true);
+
+  for (const url of [
+    'app://elsewhere/index.html',
+    'app://skipparr.example.com/index.html',
+    'http://127.0.0.1:7878',
+    'file:///C:/Windows/win.ini',
+    'https://example.com',
+    'app:index.html',
+    '',
+    null,
+  ]) {
+    assert.equal(isChromeUrl(url), false, `${String(url)} must be refused`);
+  }
+});
+
+test('a chrome URL resolves inside the renderer tree, or not at all', () => {
+  const root = join('repo', 'app', 'renderer');
+
+  const page = chromeFile(CHROME_URL, root);
+  assert.equal(page.file, resolve(root, 'index.html'));
+  assert.equal(page.type, 'text/html');
+  assert.equal(
+    chromeFile('app://skipparr/status.js', root).type,
+    'text/javascript',
+    'a module script served as anything else is a bar that never paints',
+  );
+
+  // A dot segment is resolved by the URL parser - plainly or percent-encoded - before the
+  // handler sees it, so it names a file inside the tree and cannot climb out of it.
+  for (const url of ['app://skipparr/../secret.js', 'app://skipparr/%2e%2e/secret.js']) {
+    assert.equal(chromeFile(url, root).file, resolve(root, 'secret.js'), `${url} lands inside the tree`);
+  }
+
+  for (const url of [
+    'app://skipparr/%2e%2e%2fsecret.js',
+    'app://skipparr/..%5csecret.js',
+    'app://skipparr/%zz.js',
+    'app://skipparr/C:/Windows/win.ini',
+    'app://skipparr/index.exe',
+    'app://skipparr/',
+    'app://elsewhere/index.html',
+    'https://example.com/index.html',
+  ]) {
+    assert.equal(chromeFile(url, root), null, `${url} must be refused before a byte is read`);
+  }
+
+  assert.throws(() => chromeFile(CHROME_URL, ''), /chrome needs a directory to be served from/);
+});
+
 test('navigation off loopback is refused and loopback navigation is left alone', () => {
   const contents = fakeWebContents();
   applyPolicy(contents);
@@ -108,10 +168,18 @@ test('a webview attaching off loopback is refused and an allowed one is hardened
   assert.equal(prefs.sandbox, true);
 });
 
-test('main.mjs gives the preferences to every view and applies the policy to every webContents', () => {
+test('main.mjs gives the preferences to every view, serves its own page, and hands a launch one stop', () => {
   const main = readFileSync(new URL('../app/main.mjs', import.meta.url), 'utf8');
 
   assert.match(main, /new WebContentsView\(\{ webPreferences: WEB_PREFERENCES \}\)/);
   assert.match(main, /applyPolicy\(view\.webContents\)/);
-  assert.match(main, /import \{ WEB_PREFERENCES, applyPolicy \} from '\.\/policy\.mjs'/);
+  assert.match(main, /import \{[^}]*WEB_PREFERENCES[^}]*\} from '\.\/policy\.mjs'/);
+  assert.match(main, /protocol\.registerSchemesAsPrivileged\(/, 'the scheme is registered before the app is ready');
+  assert.match(main, /loadURL\(CHROME_URL\)/, 'the window opens on our own page');
+  assert.match(main, /if \(!isChromeUrl\(url\)\) event\.preventDefault\(\)/, 'and it goes nowhere else');
+  assert.match(
+    main,
+    /createQuitPath\(\{ app, services: \[stopRunning, stopPolling\] \}\)/,
+    'the quit path reads the services a launch registered, not the empty list it was built with',
+  );
 });

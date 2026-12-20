@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, Menu, Tray, WebContentsView, nativeImage } from 'electron';
+import { fileURLToPath } from 'node:url';
+import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
+import { boot, probePort } from './boot.mjs';
+import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, LOG_CHANNEL, LOG_HEIGHT, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
@@ -8,8 +12,16 @@ import {
   hideOnClose,
   revealWindow,
 } from './lifecycle.mjs';
-import { WEB_PREFERENCES, applyPolicy } from './policy.mjs';
-import { PREFERRED } from './services/layout.mjs';
+import {
+  CHROME_SCHEME,
+  CHROME_URL,
+  WEB_PREFERENCES,
+  applyPolicy,
+  chromeFile,
+  isChromeUrl,
+} from './policy.mjs';
+import { workingSetBytes } from './memory.mjs';
+import { pollServices } from './services/poll.mjs';
 import { createTabHost } from './tabs.mjs';
 
 /**
@@ -19,30 +31,83 @@ import { createTabHost } from './tabs.mjs';
  * `main`. Electron is pinned to an exact version and is the only stack the tree installs, so a
  * rebuild cannot hand the user a different Chromium than the one the suite was proven against.
  *
- * The window carries one tab per service. A view is created the first time its tab is activated
- * and reused after, so an unused tab costs nothing. One process owns the window, the tray and
- * the services: a second launch raises the first window and exits, closing the window hides it
- * to the tray, and the tray's Quit stops every service before the app is allowed to quit. The
- * decisions themselves live in `lifecycle.mjs`; this file hands Electron's objects to them.
+ * The window opens on Skipparr's own page, and the three services start behind it. The page is
+ * served over a scheme this file registers, because Chromium refuses a page's module import from
+ * a `file://` origin and a bar that never paints is the failure that would hide. That page is the
+ * window's own surface: a strip of one button per tab across its top, the bar along its bottom,
+ * and the content area between them, which is the whole rectangle a service view is ever given.
+ * Each service is a tab beside our page: a view is created the first time its button presents it
+ * and reused after, so an unused tab costs nothing, and Skipparr's button presents none of them.
+ * One process owns the window, the tray and the services: a second launch raises the first window
+ * and exits, closing the window hides it to the tray, and the tray's Quit stops every service the
+ * launch started before the app is allowed to quit. The decisions themselves live in
+ * `lifecycle.mjs`; this file hands Electron's objects to them.
  *
  * `npm test` never imports this file. A test that launched Electron would open a window, so the
- * suite reads the pin and the entry path from `package.json` instead, and the tab model is
- * proven with a view constructor handed in rather than with `WebContentsView`.
+ * suite reads the pin and the entry path from `package.json` instead, the launch is proven in
+ * `boot.mjs` with its collaborators handed in, and the tab model is proven with a view
+ * constructor handed in rather than with `WebContentsView`.
  */
+
+/**
+ * Our own page's scheme, registered before the app is ready because that is the only moment the
+ * call works. A standard scheme is what gives the page a real origin, and a real origin is what
+ * its module import needs; `secure` and a fetch API are what a page loaded this way expects.
+ */
+protocol.registerSchemesAsPrivileged([
+  { scheme: CHROME_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
 
 /** Our own facts live under `%LOCALAPPDATA%\Skipparr`, never in the checkout. */
 const ROOT = join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Skipparr');
 
+/** The vendor tree this build starts from: beside the app when packaged, in the checkout otherwise. */
+const TREE = app.isPackaged ? join(process.resourcesPath, 'vendor') : join(app.getAppPath(), 'vendor');
+
+/** The renderer tree our own page is served from, beside this file. */
+const CHROME_ROOT = fileURLToPath(new URL('./renderer/', import.meta.url));
+
 /**
- * The services this process stops on quit, registered as each supervisor starts.
+ * The bridge our own page asks through, beside this file.
  *
- * A service that never started is not in the list, so quitting asks only the ones that own a
- * process. The quit path stops each before it quits the app.
+ * Only the window's own page is given it. It is a sandboxed preload, so it is CommonJS: the one
+ * activation the strip forwards travels on a channel `chrome.mjs` names, and the page can ask for
+ * nothing else.
  */
-const services = [];
+const CHROME_PRELOAD = fileURLToPath(new URL('./preload.cjs', import.meta.url));
+
+/**
+ * Every supervisor a launch handed over, in the order it came up.
+ *
+ * The quit path is built before a launch can finish, so it is handed one stop that reads this
+ * list when the quit arrives. A list captured at construction would be empty by definition, and
+ * the three children it exists to stop would outlive the window.
+ */
+const running = [];
+
+/** The quit path's one stop: whatever a launch registered, stopped together. */
+const stopRunning = () => Promise.all(running.map((service) => service.stop()));
+
+/**
+ * How often the bar is repainted from the three services, in milliseconds.
+ *
+ * Five seconds is a bar that notices a crashed service while a person is looking at it, and a
+ * poll that costs three loopback calls nobody would notice. It is not a health check: the
+ * supervisor is what decides a service is up, and this only says what the service last told us.
+ */
+const POLL_MS = 5_000;
+
+/** The bar's poll, held so the quit path can end it rather than leaving it ticking. */
+let pollTimer = null;
+
+/** Ends the poll. Safe before it ever started, which is why the quit path always calls it. */
+const stopPolling = () => {
+  if (pollTimer !== null) clearInterval(pollTimer);
+  pollTimer = null;
+};
 
 /** Stops every service and then quits; installed for the tray and for an OS shutdown alike. */
-const quitPath = createQuitPath({ app, services });
+const quitPath = createQuitPath({ app, services: [stopRunning, stopPolling] });
 quitPath.install();
 
 /** Held so a second window is never created, and so `closed` can release the first. */
@@ -51,10 +116,32 @@ let mainWindow = null;
 /** Held for the process lifetime so the tray icon is not collected while it is the way back. */
 let tray = null;
 
-/** The content area, which is the whole window until the chrome steps take a strip off the top. */
+/**
+ * The chrome a launch composed, or `null` until it has one.
+ *
+ * The strip's click handler is installed before a launch can finish, so it reads this rather
+ * than a value captured at install time: a click that arrives before the services are up asks
+ * for nothing, and the next one after the launch is what presents a view.
+ */
+let chrome = null;
+
+/**
+ * Whether the log drawer is open. The window owns this rather than the page: the page asks, and
+ * what it paints is the state this flag decided, echoed back to it.
+ */
+let logOpen = false;
+
+/** Re-places every view a launch built; `attachTabs` fills it in, and before that there is nothing. */
+let relayout = () => {};
+
+/**
+ * The rectangle a service view fills: the content area `chrome.mjs` lays out - the whole window
+ * less the strip across the top, the bar along the bottom and the log drawer when it is open -
+ * so none of the three is ever covered.
+ */
 function place(window, view) {
   const [width, height] = window.getContentSize();
-  view.setBounds({ x: 0, y: 0, width, height });
+  view.setBounds(chromeBounds(width, height, { log: logOpen ? LOG_HEIGHT : 0 }).content);
 }
 
 /**
@@ -78,10 +165,13 @@ function createServiceView(window, tab) {
 }
 
 /**
- * The three tabs, on the ports handed in, with a view built the first time each is shown.
+ * The chrome, over three tabs on the ports the launch prepared, with a view built the first time
+ * one is shown.
  *
- * `ports` is the layout's answer. The ready path passes the preferred ports, which are what a
- * free machine records.
+ * `ports` is the launch's answer, so a tab points at the process that belongs to it rather than
+ * at the port a free machine would have used. The chrome is this file's answer to the strip: it
+ * either asks this host for a service's view or hides every view it built, so Skipparr's button
+ * shows the page beneath it.
  */
 function attachTabs(window, ports) {
   const shown = [];
@@ -106,12 +196,48 @@ function attachTabs(window, ports) {
 
   window.on('resize', placeShown);
   window.on('ready-to-show', placeShown);
-  host.activate(host.tabs[0].id);
 
-  return host;
+  // The drawer's height is part of the layout, so opening it re-places what is on screen.
+  relayout = placeShown;
+
+  // Nothing is presented here. The strip is what presents a tab, and until it does, our own page
+  // is what the window shows; a view that was never activated was never created either.
+  return createChrome({
+    host,
+    hideAll() {
+      for (const view of shown) view.setVisible(false);
+    },
+  });
 }
 
-/** The window the whole application is seen through: dark until a service's page fills it. */
+/**
+ * Serves our own page: one handler, over the renderer tree, and nothing else on this scheme.
+ *
+ * `file://` cannot host it - Chromium refuses the page's module import from an opaque origin -
+ * so the bytes come from a scheme this process registered. The content type is explicit because
+ * a module script served as anything but JavaScript is refused, and a 404 is what a path outside
+ * the renderer tree gets: the handler never reads a file `chromeFile` did not name.
+ */
+function serveChrome() {
+  protocol.handle(CHROME_SCHEME, (request) => {
+    const found = chromeFile(request.url, CHROME_ROOT);
+
+    if (found === null) {
+      return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain' } });
+    }
+
+    return new Response(readFileSync(found.file), { headers: { 'content-type': found.type } });
+  });
+}
+
+/**
+ * The window the whole application is seen through: our own page, before any service answers.
+ *
+ * The page is ours and the window may not leave it: a navigation that is not this scheme and
+ * this host is refused before it happens, so the surface a user opens Skipparr on cannot become
+ * a browser. The load is not awaited - a paint that failed is not a launch that failed - and the
+ * window exists either way, so the tray's Quit is always reachable.
+ */
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -119,6 +245,10 @@ function createWindow() {
     minWidth: 960,
     minHeight: 600,
     backgroundColor: '#101014',
+    // The window's own page is the one view that carries the bridge, because the strip asks
+    // through it. Every other preference is the policy's, sandbox included; a service view is
+    // given `WEB_PREFERENCES` alone and cannot ask for anything.
+    webPreferences: { ...WEB_PREFERENCES, preload: CHROME_PRELOAD },
   });
 
   mainWindow.on('closed', () => {
@@ -126,7 +256,12 @@ function createWindow() {
   });
 
   hideOnClose({ window: mainWindow, isQuitting: quitPath.isQuitting });
-  attachTabs(mainWindow, PREFERRED);
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!isChromeUrl(url)) event.preventDefault();
+  });
+
+  void mainWindow.loadURL(CHROME_URL);
 
   return mainWindow;
 }
@@ -151,6 +286,122 @@ function createAppTray() {
   return tray;
 }
 
+/**
+ * Starts the three services behind a window that is already up.
+ *
+ * The window is created first, so a launch shows Skipparr at once: a service that takes twenty
+ * seconds to answer is a bar that says so, not an application that has not appeared. A launch
+ * that cannot run at all - no tree, no probe - is named once on stderr and the window stays
+ * open, because the tray's Quit is the way out of it.
+ */
+async function startServices(window) {
+  try {
+    const launched = await boot({
+      tree: TREE,
+      root: ROOT,
+      probe: probePort,
+      register: (service) => running.push(service),
+    });
+
+    // The bar first, so the three slots read what the services answered even if the tab host
+    // refuses; the tabs are what presents a service, not what makes it readable.
+    startPolling(window, launched.services);
+    chrome = attachTabs(window, launched.ports);
+  } catch (error) {
+    console.error(`boot: ${error.message}`);
+  }
+}
+
+/**
+ * One read of the three services, handed to our own page.
+ *
+ * The bar formats and decides nothing, so the reports travel as data: one message per read on the
+ * channel `chrome.mjs` names. A poll does not throw for a service that did not answer - that
+ * service is `null` and paints unknown - so the only thing left to survive here is a window that
+ * is gone by the time the read came back, which is what the guard is for.
+ */
+async function pushStatus(window, services) {
+  const reports = await pollServices({ services });
+
+  if (window.isDestroyed()) return;
+
+  window.webContents.send(STATUS_CHANNEL, reports);
+}
+
+/**
+ * Whether our own page is the one on screen: a presented service view covers it.
+ *
+ * `chrome` is null between the launch and the tab host, and that is still our own page - the
+ * window paints Skipparr before any service view exists.
+ */
+function showingOurPage() {
+  return chrome === null || chrome.active() === CHROME_TAB;
+}
+
+/**
+ * What this build measured about itself, pushed to our own page: the version it is running and
+ * the bytes its processes occupy.
+ *
+ * The panel is only worth painting while it is on screen, so a window sitting on a service tab
+ * asks Electron for its own metrics nothing at all. A reading Electron could not give is `null`,
+ * and the panel says unknown rather than a zero - the summing is `app/memory.mjs`'s, the unit is
+ * the page's, and this is only the handover.
+ */
+function pushAbout(window) {
+  if (!showingOurPage() || window.isDestroyed()) return;
+
+  let memory = null;
+  try {
+    memory = workingSetBytes(app.getAppMetrics());
+  } catch (error) {
+    console.error(`memory: ${error.message}`);
+  }
+
+  window.webContents.send(ABOUT_CHANNEL, { version: app.getVersion(), memory });
+}
+
+/**
+ * The log drawer's state, as the window holds it: open or closed, the service on screen, and the
+ * tail its supervisor kept.
+ *
+ * The tail is the supervisor's own `status().tail`, which was redacted as each line arrived, and
+ * never a file read: the log file belongs to the service, and a second reader of it would be a
+ * second truth about what the service printed. A service this launch did not start - an install
+ * adopted rather than spawned, or a row that refused - has no supervisor and no tail, and the
+ * drawer says nothing was printed rather than guessing at a file it does not own.
+ */
+function pushLog(window) {
+  if (window.isDestroyed()) return;
+
+  const active = chrome === null ? null : chrome.active();
+  const service = active === null || active === CHROME_TAB ? null : active;
+  const label = service === null ? null : (chrome.tabs.find((tab) => tab.id === service)?.label ?? null);
+  const supervisor = service === null ? null : (running.find((item) => item.service === service) ?? null);
+  const tail = supervisor === null ? null : supervisor.status().tail;
+
+  window.webContents.send(LOG_CHANNEL, { open: logOpen, service, label, tail });
+}
+
+/**
+ * Keeps the bar and our own page honest for the life of the window: one read as soon as the
+ * launch returned, then one every `POLL_MS`.
+ *
+ * The first read is not awaited, so a service that is slow to answer does not hold up anything
+ * else this launch does. The interval is held in `pollTimer` and ended by the quit path, because
+ * a timer outliving the window would send into a destroyed page.
+ */
+function startPolling(window, services) {
+  const tick = () => {
+    void pushStatus(window, services).catch((error) => console.error(`poll: ${error.message}`));
+    pushAbout(window);
+    if (logOpen) pushLog(window);
+  };
+
+  stopPolling();
+  tick();
+  pollTimer = setInterval(tick, POLL_MS);
+}
+
 if (
   claimSingleInstance({
     app,
@@ -159,8 +410,57 @@ if (
 ) {
   app.whenReady().then(() => {
     applyStartAtLogin({ root: ROOT, app });
-    createWindow();
+    serveChrome();
+
+    // The strip's one request: a tab id, from our own page and nowhere else. A service view has
+    // no preload and cannot send one, and the sender check says so rather than trusting it.
+    ipcMain.on(ACTIVATE_CHANNEL, (event, id) => {
+      if (mainWindow === null || event.sender !== mainWindow.webContents || chrome === null) return;
+
+      try {
+        chrome.activate(id);
+
+        // The drawer names whichever service is now on screen, so it follows an activation.
+        if (logOpen) pushLog(mainWindow);
+      } catch (error) {
+        console.error(`chrome: ${error.message}`);
+      }
+    });
+
+    // A restart for one service, named by the page and checked against the supervisors this
+    // launch registered: the other two are not stopped, restarted or looked at.
+    ipcMain.on(RESTART_CHANNEL, (event, id) => {
+      const target = mainWindow;
+      if (target === null || event.sender !== target.webContents) return;
+
+      const supervisor = running.find((item) => item.service === id);
+      if (supervisor === undefined) {
+        console.error(`restart: ${id} is not a service this launch started`);
+
+        return;
+      }
+
+      void supervisor
+        .restart()
+        .catch((error) => console.error(`restart ${id}: ${error.message}`))
+        .finally(() => pushLog(target));
+    });
+
+    // The drawer's open state belongs to the window: the page asks, this decides, and the answer
+    // goes back to the page so its button and its pane cannot disagree with the layout.
+    ipcMain.on(PANE_CHANNEL, (event, open) => {
+      const target = mainWindow;
+      if (target === null || event.sender !== target.webContents) return;
+
+      logOpen = open === true;
+      relayout();
+      pushLog(target);
+    });
+
+    const window = createWindow();
     createAppTray();
+
+    void startServices(window);
   });
 
   app.on('window-all-closed', () => {

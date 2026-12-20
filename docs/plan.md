@@ -74,9 +74,19 @@ we would have to keep in step with their schema.
   and the updater's entry point.
 - `app/tabs.mjs`: the tab model - which views exist, what each one loads, and the order the
   strip shows. Pure, with the view constructor passed in.
-- `app/policy.mjs`: the loopback allowlist and the `webPreferences` every view gets, as
-  data, so a test reads them instead of a review trusting them.
+- `app/chrome.mjs`: the strip's buttons, the three heights and the rectangles a service view and
+  the log drawer may fill, the channels our page and the window share, and the one activation that
+  presents a view - or hides them all for our own page.
+- `app/preload.cjs`: our own page's one bridge - what the page asks for, and the answers the
+  window pushes to it. Sandboxed, so CommonJS, and no service view is given it.
+- `app/policy.mjs`: the loopback allowlist, the scheme our own page is served over and the
+  `webPreferences` every view gets, as data, so a test reads them instead of a review trusting
+  them.
+- `app/boot.mjs`: what a launch starts - the three services prepared from the vendor tree,
+  started in pin order and handed to the quit path, with a refusal kept as a row.
 - `app/logs.mjs`: the log tail - a ring buffer over a service's own log file, redacted.
+- `app/memory.mjs`: the bytes Electron reports about this build's own processes, summed - what
+  About states, and `null` when nothing was measured.
 - `app/lifecycle.mjs`: single instance, tray, start at login, and the quit path that stops
   every child.
 - `app/wizard.mjs`: the first-run state machine, from three answers to a provisioning plan.
@@ -89,10 +99,12 @@ we would have to keep in step with their schema.
   as arguments.
 - `app/services/status.mjs`: the loopback HTTP calls - ping and system status - and the one
   JSON error shape every caller sees.
+- `app/services/poll.mjs`: one read per prepared service, answering the bar's shape - the version
+  and health it reported, or `null` for a service that did not answer.
 - `app/services/wiring.mjs`: the HTTP calls that provision Prowlarr apps, root folders, a
   quality profile and the download client.
-- `app/renderer/`: our own chrome only - tab strip, status bar, wizard, settings. Plain
-  HTML, CSS and JavaScript, no framework.
+- `app/renderer/`: our own chrome only - tab strip, status bar, About page, log drawer, wizard,
+  settings. Plain HTML, CSS and JavaScript, no framework.
 - `scripts/`: the pipeline - `upstream.mjs`, `fetch.mjs`, `runtime.mjs`, `package.mjs`,
   `release.mjs`, `selftest.mjs`. Node, no dependencies.
 - `vendor/`: extracted upstream binaries. Gitignored, rebuilt from the pin, never
@@ -135,6 +147,14 @@ to this document first.
   Sonarr, v1 on Prowlarr.
 - **The shell states nothing it did not read.** No version, no health and no port comes
   from a constant or a guess.
+- **Our chrome is a page we load, and one preload bridge is how it asks.** The strip, the bar,
+  the panes and the wizard are one document under `app/renderer/`, loaded into a view of our own
+  whose preload exposes the answers the window already holds - a status report, a log tail, a
+  restart, the update answer. No service view is given that bridge, and no script is injected
+  into a service's page. It is the surface Skipparr opens on, with the three services as tabs
+  beside it, and it is served over a scheme this product registers as privileged rather than from
+  `file://`: Chromium refuses a module `import` from an opaque origin, the bar is a module, and a
+  bar that never paints is exactly the failure the surface exists to prevent.
 - **Closing is not quitting.** Closing the window hides to the tray and leaves the three
   running; Quit, an OS shutdown, and a second launch of a running Skipparr all stop them.
 - **Skipparr's version is semver from 0.** A patch for each upstream republish, a minor for
@@ -449,3 +469,21 @@ absent from the tree. This phase is those modules landed with the tests that pro
 Out of scope: any new capability, or a caller invented for a recovered module. Each module lands
 with its own tests and the interface it was written against; wiring the wizard to the services it
 provisions belongs to the phase that composes the shell.
+
+### Phase 9: The shell that never composed
+
+Every module the window needs is in the tree and proved on its own, and the main process calls none
+of them. This phase is the composition, and it is the one the eighth phase's out-of-scope line handed
+to "the phase that composes the shell".
+
+- The main process starts the three services from vendor, and the quit path stops what it started
+- The window opens on its own page - the strip naming Skipparr and then each service - with the
+  service views under the strip and the bar beneath them
+- The status bar's three slots carry reports read from the services, and a silent one reads unknown
+- About reports the memory it measured, and a tab carries its own log tail and a restart of that
+  service alone
+
+Out of scope: the first run. The wizard's answers, the provisioning calls and the readback screen that
+proves the chain are the next phase's steps; this one ends when the window shows three running
+services honestly, and a panel that has nothing to show says so.
+

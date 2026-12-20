@@ -4,23 +4,61 @@
 <meta charset="utf-8">
 <title>Skipparr</title>
 <style>
-  /* The window's own chrome, dark like the shell. The bar is a strip at the bottom; the tabs
-     stack above it arrive with their own step. Nothing here is a design system: a dot per
-     service and the version the service named, in the order the strip shows them. */
-  :root { color-scheme: dark; }
+  /* The window's own chrome, dark like the shell: the strip across the top, the bar along the
+     bottom, and our own page in between until a service view is presented over it. Nothing here
+     is a design system: a button per tab and a dot per service, in the strip's order.
+
+     The two heights below are read by app/chrome.mjs as STRIP_HEIGHT and BAR_HEIGHT, and
+     test/chrome.test.js compares the numbers: a bar painted taller than its bound is a bar a
+     service view would cover. */
+  :root {
+    color-scheme: dark;
+    --strip-height: 34px;
+    --bar-height: 28px;
+    --log-height: 140px;
+  }
   body {
     margin: 0;
     background: #101014;
     color: #d8d8de;
     font: 12px/1.4 system-ui, sans-serif;
   }
+  #strip {
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: var(--strip-height);
+    box-sizing: border-box;
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    padding: 4px 8px 0;
+    background: #17171d;
+    border-bottom: 1px solid #26262e;
+  }
+  #strip .tab {
+    appearance: none;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-radius: 6px 6px 0 0;
+    background: transparent;
+    color: #9a9aa6;
+    font: inherit;
+    font-weight: 600;
+    padding: 0 16px;
+    cursor: pointer;
+  }
+  #strip .tab:hover { color: #d8d8de; }
+  #strip .tab:focus-visible { outline: 2px solid #4a7dd8; outline-offset: -2px; }
+  #strip .tab[aria-pressed="true"] { background: #22222b; border-color: #26262e; color: #fff; }
   #statusbar {
     position: fixed;
     inset: auto 0 0 0;
+    height: var(--bar-height);
+    box-sizing: border-box;
     display: flex;
     gap: 24px;
     align-items: center;
-    padding: 6px 14px;
+    padding: 0 14px;
     background: #17171d;
     border-top: 1px solid #26262e;
   }
@@ -37,24 +75,190 @@
   #statusbar .dot-unknown { background: #5a5a64; }
   #statusbar .label { font-weight: 600; }
   #statusbar .version { color: #9a9aa6; font-variant-numeric: tabular-nums; }
+  /* Our own page: the surface a launch opens on, between the strip and the bar. A service view
+     covers this rectangle when its tab is presented; Skipparr's button is how it comes back. */
+  #page {
+    position: fixed;
+    inset: var(--strip-height) 0 var(--bar-height) 0;
+    box-sizing: border-box;
+    overflow: auto;
+    padding: 20px 24px;
+  }
+  .about { max-width: 520px; }
+  .about .row {
+    display: flex;
+    gap: 16px;
+    padding: 6px 0;
+    border-bottom: 1px solid #22222b;
+  }
+  .about .label { min-width: 96px; font-weight: 600; color: #d8d8de; }
+  .about .value { color: #9a9aa6; font-variant-numeric: tabular-nums; }
+  .about .note { color: #9a9aa6; margin: 10px 0 0; }
+  /* The bar's three slots, told apart from the one control the bar carries. */
+  #slots { display: flex; gap: 24px; align-items: center; }
+  #log-toggle {
+    margin-left: auto;
+    appearance: none;
+    border: 1px solid #26262e;
+    border-radius: 4px;
+    background: transparent;
+    color: #9a9aa6;
+    font: inherit;
+    padding: 2px 10px;
+    cursor: pointer;
+  }
+  #log-toggle:hover { color: #d8d8de; }
+  #log-toggle:focus-visible { outline: 2px solid #4a7dd8; outline-offset: 1px; }
+  #log-toggle[aria-pressed="true"] { background: #22222b; border-color: #3a3a46; color: #fff; }
+  /* The log drawer: the active service's own words, above the bar and under the content area.
+     Its height is read by app/chrome.mjs as LOG_HEIGHT; test/chrome.test.js compares the two. */
+  #logpane {
+    position: fixed;
+    inset: auto 0 var(--bar-height) 0;
+    height: var(--log-height);
+    box-sizing: border-box;
+    overflow: auto;
+    padding: 8px 14px;
+    background: #131319;
+    border-top: 1px solid #26262e;
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  #logpane[hidden] { display: none; }
+  #logpane .log-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 6px;
+    font-family: system-ui, sans-serif;
+  }
+  #logpane .log-label { font-weight: 600; color: #d8d8de; }
+  #logpane .log-head button {
+    appearance: none;
+    border: 1px solid #26262e;
+    border-radius: 4px;
+    background: transparent;
+    color: #9a9aa6;
+    font: inherit;
+    padding: 2px 10px;
+    cursor: pointer;
+  }
+  #logpane .log-head button:hover { color: #d8d8de; }
+  #logpane .log-head button:focus-visible { outline: 2px solid #4a7dd8; outline-offset: 1px; }
+  #logpane .log-tail { margin: 0; white-space: pre-wrap; color: #c8c8d0; }
+  #logpane .log-line { display: block; }
+  #logpane .log-empty { margin: 0; color: #9a9aa6; font-family: system-ui, sans-serif; }
+  /* The drawer takes its room from our own page as well, so nothing hides under it. */
+  body[data-log="open"] #page { inset: var(--strip-height) 0 calc(var(--bar-height) + var(--log-height)) 0; }
 </style>
 </head>
 <body>
-  <!-- The tab views are Electron's, placed over the rest of the window; this document is the
-       chrome beneath them, and the bar is what a user reads when a view is covered. -->
-  <div id="statusbar"></div>
+  <!-- The strip names Skipparr first and then each service, in the tab model's order. The tab
+       views are Electron's, placed over the content area between the strip and the bar, so both
+       stay readable whichever view is presented - and Skipparr's button presents none, which is
+       how a user gets back to this page. -->
+  <nav id="strip" aria-label="Tabs">
+    <button type="button" class="tab" data-tab="skipparr" aria-pressed="true">Skipparr</button>
+    <button type="button" class="tab" data-tab="radarr" aria-pressed="false">Radarr</button>
+    <button type="button" class="tab" data-tab="sonarr" aria-pressed="false">Sonarr</button>
+    <button type="button" class="tab" data-tab="prowlarr" aria-pressed="false">Prowlarr</button>
+  </nav>
+  <main id="page" aria-label="Skipparr"></main>
+  <!-- The log drawer: the active service's tail and the one restart that service alone. The
+       window leaves this band free and pushes its state; the page paints what it is handed. -->
+  <section id="logpane" aria-live="polite" hidden></section>
+  <!-- The bar carries the three status slots and the one control our chrome offers. The slots are
+       painted by renderStatus; the toggle only asks, and the window answers with its own state. -->
+  <div id="statusbar">
+    <div id="slots"></div>
+    <button type="button" id="log-toggle" aria-pressed="false" title="Show the active service's log">Log</button>
+  </div>
   <script type="module">
+    import { aboutMarkup } from './about.js';
+    import { logMarkup } from './logpane.js';
     import { statusEntries, barMarkup } from './status.js';
 
-    const bar = document.getElementById('statusbar');
+    const strip = document.getElementById('strip');
+    const slots = document.getElementById('slots');
+    const page = document.getElementById('page');
+    const pane = document.getElementById('logpane');
+    const toggle = document.getElementById('log-toggle');
 
     /** Paint the bar from the reports the main process pushes. One function, one container. */
     window.renderStatus = (reports) => {
-      bar.innerHTML = barMarkup(statusEntries(reports));
+      slots.innerHTML = barMarkup(statusEntries(reports));
     };
 
-    // Before the first poll answers, every slot is the truth about that: three unknowns.
+    /** Paint our own page from what the window measured: its version and its own bytes. */
+    window.renderAbout = (facts) => {
+      page.innerHTML = aboutMarkup(facts);
+    };
+
+    /**
+     * Paint the log drawer from the window's own state.
+     *
+     * The window is what decides whether the drawer is open - it is the thing that has to leave
+     * room for it - so the button's pressed state and the pane's visibility are painted from the
+     * answer, never from the click. A page opened outside the window never gets an answer, so it
+     * keeps the drawer closed.
+     */
+    window.renderLog = (state) => {
+      const open = state?.open === true;
+
+      toggle.setAttribute('aria-pressed', String(open));
+      pane.hidden = !open;
+      pane.innerHTML = open ? logMarkup(state) : '';
+      document.body.dataset.log = open ? 'open' : 'closed';
+    };
+
+    // Before the first answer, every slot is the truth about that: three unknowns, a page that
+    // measured nothing, and a drawer that is closed.
     window.renderStatus({});
+    window.renderAbout({});
+    window.renderLog({ open: false });
+
+    // The window reads the three services and pushes the reports; this page formats them and
+    // decides nothing. A document opened outside the window has no bridge, so it keeps the three
+    // unknowns and asks nothing.
+    globalThis.skipparr?.onStatus?.((reports) => window.renderStatus(reports));
+
+    // The same handover for our own page: the version and the bytes arrive as they are measured.
+    globalThis.skipparr?.onAbout?.((facts) => window.renderAbout(facts));
+
+    // And for the drawer: its state, the service on screen, and that service's own tail.
+    globalThis.skipparr?.onLog?.((state) => window.renderLog(state));
+
+    /** The pressed button is the user's own statement; which view it presents is the window's. */
+    const press = (id) => {
+      for (const button of strip.querySelectorAll('button[data-tab]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.tab === id));
+      }
+    };
+
+    strip.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-tab]');
+      if (button === null) return;
+
+      press(button.dataset.tab);
+
+      // No bridge means this document was opened outside the window: the strip paints and asks
+      // nothing, rather than throwing where the user cannot see it.
+      globalThis.skipparr?.activate(button.dataset.tab);
+    });
+
+    // The drawer's toggle asks for the state it is not in; the window answers with the state it
+    // is in, and renderLog is what paints that answer.
+    toggle.addEventListener('click', () => {
+      globalThis.skipparr?.log?.(toggle.getAttribute('aria-pressed') !== 'true');
+    });
+
+    // One restart, for the service the drawer is showing: the button carries its id, and the
+    // window refuses an id it did not start.
+    pane.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-restart]');
+      if (button === null) return;
+
+      globalThis.skipparr?.restart?.(button.dataset.restart);
+    });
   </script>
 </body>
 </html>
