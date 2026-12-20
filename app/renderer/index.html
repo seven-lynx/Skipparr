@@ -94,6 +94,49 @@
   .about .label { min-width: 96px; font-weight: 600; color: #d8d8de; }
   .about .value { color: #9a9aa6; font-variant-numeric: tabular-nums; }
   .about .note { color: #9a9aa6; margin: 10px 0 0; }
+  /* The first run: the questions the window pushes, one control per question. Nothing is
+     prefilled, so a password field is empty until a person types in it. */
+  #page section + section { margin-top: 24px; }
+  #first-run { max-width: 420px; }
+  #first-run label { display: block; margin: 0 0 10px; color: #9a9aa6; }
+  #first-run input,
+  #first-run select {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 4px;
+    padding: 4px 6px;
+    border: 1px solid #26262e;
+    border-radius: 4px;
+    background: #17171d;
+    color: #d8d8de;
+    font: inherit;
+  }
+  #first-run input:focus-visible,
+  #first-run select:focus-visible { outline: 2px solid #4a7dd8; outline-offset: 1px; }
+  #first-run button {
+    appearance: none;
+    margin-top: 4px;
+    border: 1px solid #3a3a46;
+    border-radius: 4px;
+    background: #22222b;
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    padding: 5px 14px;
+    cursor: pointer;
+  }
+  #first-run button:hover { border-color: #4a7dd8; }
+  #first-run button:focus-visible { outline: 2px solid #4a7dd8; outline-offset: 1px; }
+  /* The refusal the state machine answered with: beside the form, never in place of it. */
+  .wizard-error {
+    margin: 0 0 12px;
+    padding: 6px 10px;
+    border: 1px solid #5c2c2c;
+    border-radius: 4px;
+    background: #241417;
+    color: #e5a1a1;
+  }
   /* The bar's three slots, told apart from the one control the bar carries. */
   #slots { display: flex; gap: 24px; align-items: center; }
   #log-toggle {
@@ -162,7 +205,13 @@
     <button type="button" class="tab" data-tab="sonarr" aria-pressed="false">Sonarr</button>
     <button type="button" class="tab" data-tab="prowlarr" aria-pressed="false">Prowlarr</button>
   </nav>
-  <main id="page" aria-label="Skipparr"></main>
+  <!-- The page's panes: the first run's questions and the panel about this build. The window
+       pushes each of them and this page paints what it is handed, so no pane replaces another
+       and none of them decides anything. -->
+  <main id="page" aria-label="Skipparr">
+    <section id="first-run" aria-live="polite" hidden></section>
+    <section id="about"></section>
+  </main>
   <!-- The log drawer: the active service's tail and the one restart that service alone. The
        window leaves this band free and pushes its state; the page paints what it is handed. -->
   <section id="logpane" aria-live="polite" hidden></section>
@@ -176,10 +225,12 @@
     import { aboutMarkup } from './about.js';
     import { logMarkup } from './logpane.js';
     import { statusEntries, barMarkup } from './status.js';
+    import { readAnswers, wizardPane } from './wizard.js';
 
     const strip = document.getElementById('strip');
     const slots = document.getElementById('slots');
-    const page = document.getElementById('page');
+    const firstRun = document.getElementById('first-run');
+    const about = document.getElementById('about');
     const pane = document.getElementById('logpane');
     const toggle = document.getElementById('log-toggle');
 
@@ -190,7 +241,22 @@
 
     /** Paint our own page from what the window measured: its version and its own bytes. */
     window.renderAbout = (facts) => {
-      page.innerHTML = aboutMarkup(facts);
+      about.innerHTML = aboutMarkup(facts);
+    };
+
+    /**
+     * Paint the first run: the questions the window hands, the refusal an answer earned, or
+     * nothing at all once the wizard is done.
+     *
+     * `wizardPane` is this tree's own formatting, and it decides nothing: the form carries the
+     * questions the state machine sent and no copy of them, and a refusal is shown beside the
+     * same form so the answer can be corrected rather than typed again.
+     */
+    window.renderWizard = (payload) => {
+      const shown = wizardPane(payload);
+
+      firstRun.hidden = shown.hidden;
+      firstRun.innerHTML = shown.markup;
     };
 
     /**
@@ -211,10 +277,11 @@
     };
 
     // Before the first answer, every slot is the truth about that: three unknowns, a page that
-    // measured nothing, and a drawer that is closed.
+    // measured nothing, a drawer that is closed and no form the window has not asked for.
     window.renderStatus({});
     window.renderAbout({});
     window.renderLog({ open: false });
+    window.renderWizard({ state: 'answered' });
 
     // The window reads the three services and pushes the reports; this page formats them and
     // decides nothing. A document opened outside the window has no bridge, so it keeps the three
@@ -226,6 +293,23 @@
 
     // And for the drawer: its state, the service on screen, and that service's own tail.
     globalThis.skipparr?.onLog?.((state) => window.renderLog(state));
+
+    // And for the first run: the questions, or the refusal an answer earned.
+    globalThis.skipparr?.onWizard?.((payload) => window.renderWizard(payload));
+
+    /**
+     * The form's one button sends the answers as they were typed.
+     *
+     * Nothing is decided here: the window hands them to the state machine, which refuses one it
+     * cannot use and answers on the channel the questions came down - so a refusal appears beside
+     * the form and a done answer hides it.
+     */
+    firstRun.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-wizard-submit]');
+      if (button === null) return;
+
+      globalThis.skipparr?.answerWizard?.(readAnswers(firstRun));
+    });
 
     /** The pressed button is the user's own statement; which view it presents is the window's. */
     const press = (id) => {

@@ -201,8 +201,8 @@ test('a failed first run leaves no done fact, so the next launch asks again', (t
   assert.equal(isFirstRun(readState(root)), true, 'the next launch asks again');
 });
 
-test('the form renders the state machine\'s questions in order', () => {
-  const markup = wizardMarkup();
+test('the form renders the questions the window hands it, in order', () => {
+  const markup = wizardMarkup(QUESTIONS);
 
   assert.equal((markup.match(/data-field=/g) ?? []).length, QUESTIONS.length);
   assert.ok(markup.indexOf('data-field="mediaRoot"') < markup.indexOf('data-field="clientKind"'));

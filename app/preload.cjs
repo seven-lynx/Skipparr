@@ -61,4 +61,24 @@ contextBridge.exposeInMainWorld('skipparr', {
 
   /** Ask the window to open or close the log drawer. */
   log: (open) => ipcRenderer.send('skipparr:pane', open === true),
+
+  /**
+   * Hear the first run: the questions to ask on a launch that was never answered, the refusal an
+   * answer earned, or `answered` on a launch with nothing to ask.
+   *
+   * The questions are the state machine's own list and travel as data, because the page may
+   * import nothing outside the renderer tree - and the one thing it must not carry is a second
+   * copy of a question the plan has no answer for.
+   */
+  onWizard: (handler) => {
+    if (typeof handler !== 'function') return;
+
+    ipcRenderer.on('skipparr:wizard', (_event, payload) => handler(payload));
+  },
+
+  /**
+   * Hand the window the answers a person typed. It is the state machine that validates them,
+   * refuses one it cannot use and decides whether the first run is done; nothing is decided here.
+   */
+  answerWizard: (answers) => ipcRenderer.send('skipparr:wizard-answer', answers),
 });

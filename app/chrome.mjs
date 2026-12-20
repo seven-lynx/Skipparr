@@ -62,6 +62,18 @@ export const RESTART_CHANNEL = 'skipparr:restart';
 /** The one channel our page may open or close the drawer on: `true` or `false`. */
 export const PANE_CHANNEL = 'skipparr:pane';
 
+/**
+ * The channel the first run arrives on: the questions to ask, or the refusal an answer earned.
+ *
+ * The page cannot read our state file and may not import the state machine - it is served from
+ * the renderer tree alone - so both travel here, and a launch already answered hears `answered`
+ * and paints no form at all.
+ */
+export const WIZARD_CHANNEL = 'skipparr:wizard';
+
+/** The one channel our page may send a first run's answers on: the answers, and nothing else. */
+export const WIZARD_ANSWER_CHANNEL = 'skipparr:wizard-answer';
+
 /** The one name the preload exposes to our page, and no service view is given it. */
 export const BRIDGE_NAME = 'skipparr';
 

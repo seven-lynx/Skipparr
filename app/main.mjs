@@ -3,13 +3,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
-import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, LOG_CHANNEL, LOG_HEIGHT, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
+import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, LOG_CHANNEL, LOG_HEIGHT, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
   createQuitPath,
   createTray,
   hideOnClose,
+  readState,
   revealWindow,
 } from './lifecycle.mjs';
 import {
@@ -23,6 +24,7 @@ import {
 import { workingSetBytes } from './memory.mjs';
 import { pollServices } from './services/poll.mjs';
 import { createTabHost } from './tabs.mjs';
+import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
 
 /**
  * The Electron main process: the one window this product is seen through.
@@ -42,6 +44,12 @@ import { createTabHost } from './tabs.mjs';
  * and exits, closing the window hides it to the tray, and the tray's Quit stops every service the
  * launch started before the app is allowed to quit. The decisions themselves live in
  * `lifecycle.mjs`; this file hands Electron's objects to them.
+ *
+ * The first run is the page's questions and the state machine's answer. `openPage` reads whether
+ * this launch was ever answered and pushes the questions when it was not; the reply travels back
+ * to `runWizard`, which refuses an answer it cannot use and writes the done fact only for one it
+ * can. A refusal goes back to the page, beside the form, and leaves no fact behind - so the next
+ * launch asks again rather than trusting a half-answer.
  *
  * `npm test` never imports this file. A test that launched Electron would open a window, so the
  * suite reads the pin and the entry path from `package.json` instead, the launch is proven in
@@ -263,7 +271,40 @@ function createWindow() {
 
   void mainWindow.loadURL(CHROME_URL);
 
+  // The page is what asks to be told, and this is the moment it is ready to hear: the first run
+  // is decided once the bytes are loaded, so a page opened outside the window hears nothing.
+  mainWindow.webContents.on('did-finish-load', () => openPage(mainWindow));
+
   return mainWindow;
+}
+
+/**
+ * The first run, pushed to our own page: the questions to ask, or nothing at all.
+ *
+ * The fact is read from our state file, which is the one place the wizard's answer lives: a
+ * launch that was never answered is a first run, and a launch that was answered once paints no
+ * form. A state file that cannot be read is treated as a first run, because asking again is the
+ * answer that cannot leave a person with three services pointing at a root they never chose -
+ * and `runWizard` refuses in its own words if the file cannot be written either.
+ */
+function openPage(window) {
+  if (window === null || window.isDestroyed()) return;
+
+  let state;
+  try {
+    state = readState(ROOT);
+  } catch (error) {
+    console.error(`state: ${error.message}`);
+    state = {};
+  }
+
+  if (isFirstRun(state)) {
+    window.webContents.send(WIZARD_CHANNEL, { state: 'ask', questions: QUESTIONS });
+
+    return;
+  }
+
+  window.webContents.send(WIZARD_CHANNEL, { state: 'answered' });
 }
 
 /**
@@ -455,6 +496,32 @@ if (
       logOpen = open === true;
       relayout();
       pushLog(target);
+    });
+
+    // The first run's answers, from our own page and nowhere else. The state machine is what
+    // decides whether they are answers: a refusal is pushed back on the channel the questions
+    // came down, so the page shows it beside the form, and no done fact is written - which is
+    // what makes the next launch ask again.
+    ipcMain.on(WIZARD_ANSWER_CHANNEL, (event, answers) => {
+      const target = mainWindow;
+      if (target === null || event.sender !== target.webContents) return;
+
+      try {
+        runWizard({ root: ROOT, answers });
+      } catch (error) {
+        if (!(error instanceof WizardError)) console.error(`wizard: ${error.message}`);
+
+        target.webContents.send(WIZARD_CHANNEL, {
+          state: 'refused',
+          where: error.where ?? 'first run',
+          message: error.message ?? String(error),
+          questions: QUESTIONS,
+        });
+
+        return;
+      }
+
+      target.webContents.send(WIZARD_CHANNEL, { state: 'answered' });
     });
 
     const window = createWindow();

@@ -164,6 +164,11 @@ to this document first.
 - **Credentials stay in the service that owns them.** The wizard writes a download client's
   password into Radarr and Sonarr through their APIs. It is never in a Skipparr file, and
   the log tail redacts what the services print.
+- **The first run's questions are the window's, and the page only paints them.** `app/wizard.mjs`
+  owns the questions and refuses an answer it cannot use, and our page imports nothing outside
+  `app/renderer/` - so the questions arrive over the preload bridge and an answer leaves the same
+  way. A refused answer travels back as the refusal and no done fact is written, which keeps every
+  check in the one module that can make it.
 
 ## Assumptions the pinned build settles
 
