@@ -167,7 +167,11 @@ test('the pin is written, the shell version bumped, and the release named at the
   assert.equal(h.handed.publish.tag, 'v0.0.1');
   assert.equal(h.handed.publish.title, 'Skipparr 0.0.1');
   assert.equal(h.handed.publish.target, 'f'.repeat(40), 'the tag names the commit this run made');
-  assert.match(h.handed.publish.notes, /sonarr 4\.0\.20\.3015/);
+  assert.match(
+    h.handed.publish.notes,
+    /## Sonarr\n\n- Repository: https:\/\/github\.com\/Sonarr\/Sonarr\n- Version: 4\.0\.20\.3015\n/,
+    'the notes carry the version being released',
+  );
 });
 
 test('a failed selftest leaves the pin and the version as they were, and creates no release', async (t) => {

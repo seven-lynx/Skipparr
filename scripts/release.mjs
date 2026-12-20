@@ -189,7 +189,7 @@ export async function runRelease({
     tag: `v${version}`,
     title: `Skipparr ${version}`,
     target: sha,
-    notes: notesFor(version, nextPin),
+    notes: releaseNotes({ version, pin: nextPin }),
     files: [artifacts.installer, artifacts.portable],
   });
   log(`published v${version} at ${sha}`);
@@ -197,17 +197,54 @@ export async function runRelease({
   return { version, pin: nextPin, artifacts, sha, published };
 }
 
+/** `radarr` as the notes write it: the program's own name rather than a slug. */
+function displayName(service) {
+  return `${service.charAt(0).toUpperCase()}${service.slice(1)}`;
+}
+
 /**
- * The body the release publishes: the three versions this build pins, and the commit each was
- * cut from. It is the record a person reads on the releases page.
+ * The body a release publishes: the version being released, then each bundled program with its
+ * repository, the version it is pinned to, the upstream commit behind it and the licence it
+ * travels under.
+ *
+ * The commit is the source offer these notes answer - it is the corresponding source of that
+ * program - which is why a pin short of a service is a refusal here rather than a shorter body.
+ * Notes that omit a service offer nothing for the program they leave out.
  */
-function notesFor(version, pin) {
-  const lines = [`Skipparr ${version} bundles three upstreams, unmodified:`, ''];
+export function releaseNotes({ version, pin }) {
+  if (typeof version !== 'string' || !VERSION.test(version)) {
+    throw new ReleaseError('version', `is not three dotted numbers (${version})`);
+  }
+
+  const pinned = validatePin(pin);
+  const lines = [
+    `# Skipparr ${version}`,
+    '',
+    'Bundles three upstream programs, unmodified, each under its own licence:',
+    '',
+  ];
 
   for (const service of SERVICES) {
-    const app = pin.apps[service];
-    lines.push(`- ${service} ${app.version} - ${app.repo}, source commit ${app.commit}`);
+    const app = pinned.apps[service];
+    lines.push(
+      `## ${displayName(service)}`,
+      '',
+      `- Repository: https://github.com/${app.repo}`,
+      `- Version: ${app.version}`,
+      `- Source commit: ${app.commit}`,
+      `- Windows archive: ${app.asset}`,
+      '- Licence: GPL-3.0',
+      '',
+    );
   }
+
+  lines.push(
+    'The corresponding source of each program is the commit named above it, which is the source',
+    'offer these notes answer.',
+    '',
+    'Skipparr is not affiliated with, endorsed by, or supported by the Radarr, Sonarr or Prowlarr',
+    'projects.',
+  );
 
   return `${lines.join('\n')}\n`;
 }
