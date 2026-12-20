@@ -148,6 +148,7 @@ test("the bar paints the poll's silent service unknown rather than green", async
     entries.map((entry) => entry.version),
     ['7.0.3.10918', UNKNOWN, '1.35.4.2490'],
   );
+});
 
 test('an argument that cannot answer is refused before any service is asked', async () => {
   const rows = prepared();
@@ -176,6 +177,4 @@ test('main polls the services it started and hands the reports to our own page',
   assert.match(MAIN, /setInterval\(tick, POLL_MS\)/, 'on a cadence rather than once');
   assert.match(MAIN, /services: \[stopRunning, stopPolling\]/, 'the quit path ends the poll with the services');
   assert.equal(STATUS_CHANNEL, 'skipparr:status', "the bar's channel is the model's name");
-});
-
 });
