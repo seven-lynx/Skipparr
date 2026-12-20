@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, Menu, Tray, WebContentsView, nativeImage, protocol } from 'electron';
+import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
+import { ACTIVATE_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
@@ -30,12 +31,15 @@ import { createTabHost } from './tabs.mjs';
  *
  * The window opens on Skipparr's own page, and the three services start behind it. The page is
  * served over a scheme this file registers, because Chromium refuses a page's module import from
- * a `file://` origin and a bar that never paints is the failure that would hide. Each service is
- * a tab beside our page: a view is created the first time its tab is activated and reused after,
- * so an unused tab costs nothing. One process owns the window, the tray and the services: a
- * second launch raises the first window and exits, closing the window hides it to the tray, and
- * the tray's Quit stops every service the launch started before the app is allowed to quit. The
- * decisions themselves live in `lifecycle.mjs`; this file hands Electron's objects to them.
+ * a `file://` origin and a bar that never paints is the failure that would hide. That page is the
+ * window's own surface: a strip of one button per tab across its top, the bar along its bottom,
+ * and the content area between them, which is the whole rectangle a service view is ever given.
+ * Each service is a tab beside our page: a view is created the first time its button presents it
+ * and reused after, so an unused tab costs nothing, and Skipparr's button presents none of them.
+ * One process owns the window, the tray and the services: a second launch raises the first window
+ * and exits, closing the window hides it to the tray, and the tray's Quit stops every service the
+ * launch started before the app is allowed to quit. The decisions themselves live in
+ * `lifecycle.mjs`; this file hands Electron's objects to them.
  *
  * `npm test` never imports this file. A test that launched Electron would open a window, so the
  * suite reads the pin and the entry path from `package.json` instead, the launch is proven in
@@ -62,6 +66,15 @@ const TREE = app.isPackaged ? join(process.resourcesPath, 'vendor') : join(app.g
 const CHROME_ROOT = fileURLToPath(new URL('./renderer/', import.meta.url));
 
 /**
+ * The bridge our own page asks through, beside this file.
+ *
+ * Only the window's own page is given it. It is a sandboxed preload, so it is CommonJS: the one
+ * activation the strip forwards travels on a channel `chrome.mjs` names, and the page can ask for
+ * nothing else.
+ */
+const CHROME_PRELOAD = fileURLToPath(new URL('./preload.cjs', import.meta.url));
+
+/**
  * Every supervisor a launch handed over, in the order it came up.
  *
  * The quit path is built before a launch can finish, so it is handed one stop that reads this
@@ -83,10 +96,22 @@ let mainWindow = null;
 /** Held for the process lifetime so the tray icon is not collected while it is the way back. */
 let tray = null;
 
-/** The content area, which is the whole window until the chrome steps take a strip off the top. */
+/**
+ * The chrome a launch composed, or `null` until it has one.
+ *
+ * The strip's click handler is installed before a launch can finish, so it reads this rather
+ * than a value captured at install time: a click that arrives before the services are up asks
+ * for nothing, and the next one after the launch is what presents a view.
+ */
+let chrome = null;
+
+/**
+ * The rectangle a service view fills: the content area `chrome.mjs` lays out - the whole window
+ * less the strip across the top and the bar along the bottom - so neither is ever covered.
+ */
 function place(window, view) {
   const [width, height] = window.getContentSize();
-  view.setBounds({ x: 0, y: 0, width, height });
+  view.setBounds(chromeBounds(width, height).content);
 }
 
 /**
@@ -110,11 +135,13 @@ function createServiceView(window, tab) {
 }
 
 /**
- * The three tabs, on the ports the launch prepared, with a view built the first time one is
- * shown.
+ * The chrome, over three tabs on the ports the launch prepared, with a view built the first time
+ * one is shown.
  *
  * `ports` is the launch's answer, so a tab points at the process that belongs to it rather than
- * at the port a free machine would have used.
+ * at the port a free machine would have used. The chrome is this file's answer to the strip: it
+ * either asks this host for a service's view or hides every view it built, so Skipparr's button
+ * shows the page beneath it.
  */
 function attachTabs(window, ports) {
   const shown = [];
@@ -142,7 +169,12 @@ function attachTabs(window, ports) {
 
   // Nothing is presented here. The strip is what presents a tab, and until it does, our own page
   // is what the window shows; a view that was never activated was never created either.
-  return host;
+  return createChrome({
+    host,
+    hideAll() {
+      for (const view of shown) view.setVisible(false);
+    },
+  });
 }
 
 /**
@@ -180,7 +212,10 @@ function createWindow() {
     minWidth: 960,
     minHeight: 600,
     backgroundColor: '#101014',
-    webPreferences: WEB_PREFERENCES,
+    // The window's own page is the one view that carries the bridge, because the strip asks
+    // through it. Every other preference is the policy's, sandbox included; a service view is
+    // given `WEB_PREFERENCES` alone and cannot ask for anything.
+    webPreferences: { ...WEB_PREFERENCES, preload: CHROME_PRELOAD },
   });
 
   mainWindow.on('closed', () => {
@@ -235,7 +270,7 @@ async function startServices(window) {
       register: (service) => running.push(service),
     });
 
-    attachTabs(window, launched.ports);
+    chrome = attachTabs(window, launched.ports);
   } catch (error) {
     console.error(`boot: ${error.message}`);
   }
@@ -250,6 +285,18 @@ if (
   app.whenReady().then(() => {
     applyStartAtLogin({ root: ROOT, app });
     serveChrome();
+
+    // The strip's one request: a tab id, from our own page and nowhere else. A service view has
+    // no preload and cannot send one, and the sender check says so rather than trusting it.
+    ipcMain.on(ACTIVATE_CHANNEL, (event, id) => {
+      if (mainWindow === null || event.sender !== mainWindow.webContents || chrome === null) return;
+
+      try {
+        chrome.activate(id);
+      } catch (error) {
+        console.error(`chrome: ${error.message}`);
+      }
+    });
 
     const window = createWindow();
     createAppTray();

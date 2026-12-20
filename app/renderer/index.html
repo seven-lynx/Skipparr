@@ -4,23 +4,60 @@
 <meta charset="utf-8">
 <title>Skipparr</title>
 <style>
-  /* The window's own chrome, dark like the shell. The bar is a strip at the bottom; the tabs
-     stack above it arrive with their own step. Nothing here is a design system: a dot per
-     service and the version the service named, in the order the strip shows them. */
-  :root { color-scheme: dark; }
+  /* The window's own chrome, dark like the shell: the strip across the top, the bar along the
+     bottom, and our own page in between until a service view is presented over it. Nothing here
+     is a design system: a button per tab and a dot per service, in the strip's order.
+
+     The two heights below are read by app/chrome.mjs as STRIP_HEIGHT and BAR_HEIGHT, and
+     test/chrome.test.js compares the numbers: a bar painted taller than its bound is a bar a
+     service view would cover. */
+  :root {
+    color-scheme: dark;
+    --strip-height: 34px;
+    --bar-height: 28px;
+  }
   body {
     margin: 0;
     background: #101014;
     color: #d8d8de;
     font: 12px/1.4 system-ui, sans-serif;
   }
+  #strip {
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: var(--strip-height);
+    box-sizing: border-box;
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    padding: 4px 8px 0;
+    background: #17171d;
+    border-bottom: 1px solid #26262e;
+  }
+  #strip .tab {
+    appearance: none;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-radius: 6px 6px 0 0;
+    background: transparent;
+    color: #9a9aa6;
+    font: inherit;
+    font-weight: 600;
+    padding: 0 16px;
+    cursor: pointer;
+  }
+  #strip .tab:hover { color: #d8d8de; }
+  #strip .tab:focus-visible { outline: 2px solid #4a7dd8; outline-offset: -2px; }
+  #strip .tab[aria-pressed="true"] { background: #22222b; border-color: #26262e; color: #fff; }
   #statusbar {
     position: fixed;
     inset: auto 0 0 0;
+    height: var(--bar-height);
+    box-sizing: border-box;
     display: flex;
     gap: 24px;
     align-items: center;
-    padding: 6px 14px;
+    padding: 0 14px;
     background: #17171d;
     border-top: 1px solid #26262e;
   }
@@ -40,12 +77,21 @@
 </style>
 </head>
 <body>
-  <!-- The tab views are Electron's, placed over the rest of the window; this document is the
-       chrome beneath them, and the bar is what a user reads when a view is covered. -->
+  <!-- The strip names Skipparr first and then each service, in the tab model's order. The tab
+       views are Electron's, placed over the content area between the strip and the bar, so both
+       stay readable whichever view is presented - and Skipparr's button presents none, which is
+       how a user gets back to this page. -->
+  <nav id="strip" aria-label="Tabs">
+    <button type="button" class="tab" data-tab="skipparr" aria-pressed="true">Skipparr</button>
+    <button type="button" class="tab" data-tab="radarr" aria-pressed="false">Radarr</button>
+    <button type="button" class="tab" data-tab="sonarr" aria-pressed="false">Sonarr</button>
+    <button type="button" class="tab" data-tab="prowlarr" aria-pressed="false">Prowlarr</button>
+  </nav>
   <div id="statusbar"></div>
   <script type="module">
     import { statusEntries, barMarkup } from './status.js';
 
+    const strip = document.getElementById('strip');
     const bar = document.getElementById('statusbar');
 
     /** Paint the bar from the reports the main process pushes. One function, one container. */
@@ -55,6 +101,24 @@
 
     // Before the first poll answers, every slot is the truth about that: three unknowns.
     window.renderStatus({});
+
+    /** The pressed button is the user's own statement; which view it presents is the window's. */
+    const press = (id) => {
+      for (const button of strip.querySelectorAll('button[data-tab]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.tab === id));
+      }
+    };
+
+    strip.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-tab]');
+      if (button === null) return;
+
+      press(button.dataset.tab);
+
+      // No bridge means this document was opened outside the window: the strip paints and asks
+      // nothing, rather than throwing where the user cannot see it.
+      globalThis.skipparr?.activate(button.dataset.tab);
+    });
   </script>
 </body>
 </html>

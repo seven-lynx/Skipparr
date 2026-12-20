@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import {
+  ACTIVATE_CHANNEL,
+  BAR_HEIGHT,
+  BRIDGE_NAME,
+  CHROME_TAB,
+  ChromeError,
+  STRIP_HEIGHT,
+  chromeBounds,
+  createChrome,
+  stripTabs,
+} from '../app/chrome.mjs';
+
+/**
+ * Our own chrome: the strip across the top, the bar along the bottom, the rectangle a service
+ * view is given between them, and the one activation the page forwards.
+ *
+ * Nothing here opens a window. The tab host is a fake, `hideAll` is a counter, and the page and
+ * the preload are read as text: the heights the stylesheet paints and the heights the bounds
+ * reserve are the same two numbers, and the strip's four buttons are the model's four ids. The
+ * page cannot import this module - it is served from the renderer tree and may import nothing
+ * outside it - so the drift between the paint and the model is what these reads are for.
+ */
+
+const PAGE = readFileSync(new URL('../app/renderer/index.html', import.meta.url), 'utf8');
+const PRELOAD = readFileSync(new URL('../app/preload.cjs', import.meta.url), 'utf8');
+const MAIN = readFileSync(new URL('../app/main.mjs', import.meta.url), 'utf8');
+
+/** A host and a hide that record what an activation asked for, and nothing else. */
+function fakeChrome() {
+  const presented = [];
+  const hidden = [];
+
+  return {
+    presented,
+    hidden,
+    chrome: createChrome({
+      host: {
+        activate(id) {
+          presented.push(id);
+        },
+      },
+      hideAll() {
+        hidden.push('hidden');
+      },
+    }),
+  };
+}
+
+test('the strip is Skipparr and then one button per service, in tab order', () => {
+  assert.deepEqual(stripTabs(), [
+    { id: 'skipparr', label: 'Skipparr' },
+    { id: 'radarr', label: 'Radarr' },
+    { id: 'sonarr', label: 'Sonarr' },
+    { id: 'prowlarr', label: 'Prowlarr' },
+  ]);
+  assert.equal(stripTabs()[0].id, CHROME_TAB, 'Skipparr is the way back, so it is first');
+});
+
+test('the bounds leave the strip at the top and the bar at the bottom uncovered', () => {
+  const { strip, content, bar } = chromeBounds(1440, 900);
+
+  assert.deepEqual(strip, { x: 0, y: 0, width: 1440, height: STRIP_HEIGHT });
+  assert.deepEqual(content, {
+    x: 0,
+    y: STRIP_HEIGHT,
+    width: 1440,
+    height: 900 - STRIP_HEIGHT - BAR_HEIGHT,
+  });
+  assert.deepEqual(bar, { x: 0, y: 900 - BAR_HEIGHT, width: 1440, height: BAR_HEIGHT });
+  assert.equal(content.y + content.height, bar.y, 'a view stops where the bar begins');
+  assert.ok(content.height > 0, 'the three services still get a window to live in');
+});
+
+test('a window shorter than its own chrome yields no negative rectangle', () => {
+  for (const height of [40, 20, 0]) {
+    const { strip, content, bar } = chromeBounds(960, height);
+
+    assert.equal(content.height, 0, `${height}px leaves no content area`);
+
+    for (const rect of [strip, content, bar]) {
+      assert.ok(rect.height >= 0, 'no rectangle has a negative height');
+      assert.ok(rect.y >= 0 && rect.y + rect.height <= height, 'nothing hangs below the window');
+    }
+  }
+});
+
+test('a size that is not a pixel count is refused', () => {
+  for (const size of [['1440', 900], [1440, -1], [Number.NaN, 900], [1440, 12.5], [undefined, 900]]) {
+    assert.throws(() => chromeBounds(...size), ChromeError);
+  }
+
+test("a service activation presents that tab's view, and Skipparr's presents none", () => {
+  const { chrome, presented, hidden } = fakeChrome();
+
+  assert.equal(chrome.active(), CHROME_TAB, 'the window opens on our own page');
+
+  assert.equal(chrome.activate('radarr'), 'radarr');
+  assert.deepEqual(presented, ['radarr'], 'the host is asked for that service');
+  assert.deepEqual(hidden, [], 'presenting a service hides nothing, the host does that itself');
+
+  assert.equal(chrome.activate(CHROME_TAB), CHROME_TAB);
+  assert.deepEqual(presented, ['radarr'], 'Skipparr asks the host for no view at all');
+  assert.deepEqual(hidden, ['hidden'], 'and every service view is hidden instead');
+});
+
+test('a tab the strip does not carry is refused before either collaborator runs', () => {
+  const { chrome, presented, hidden } = fakeChrome();
+
+  assert.throws(
+    () => chrome.activate('lidarr'),
+    /tab is not one of skipparr, radarr, sonarr, prowlarr \(lidarr\)/,
+  );
+  assert.deepEqual(presented, []);
+  assert.deepEqual(hidden, []);
+  assert.equal(chrome.active(), CHROME_TAB, 'a refusal presents nothing and changes nothing');
+
+  assert.throws(() => createChrome({ host: {}, hideAll: () => {} }), ChromeError);
+  assert.throws(() => createChrome({ host: { activate: () => {} } }), ChromeError);
+  assert.throws(() => createChrome({ host: { activate: () => {} }, hideAll: 'all' }), ChromeError);
+});
+
+test("the page paints a strip whose heights and ids are the model's", () => {
+  const stripHeight = PAGE.match(/--strip-height:\s*(\d+)px/);
+  const barHeight = PAGE.match(/--bar-height:\s*(\d+)px/);
+
+  assert.ok(stripHeight, 'the page names the height it paints the strip at');
+  assert.equal(Number(stripHeight[1]), STRIP_HEIGHT, 'the strip painted is the strip reserved');
+  assert.ok(barHeight, 'the page names the height it paints the bar at');
+  assert.equal(Number(barHeight[1]), BAR_HEIGHT, 'the bar painted is the bar reserved');
+
+  const ids = [...PAGE.matchAll(/data-tab="([^"]+)"/g)].map(([, id]) => id);
+  assert.deepEqual(ids, stripTabs().map((tab) => tab.id), 'one button per tab, in strip order');
+  assert.match(PAGE, /globalThis\.skipparr\?\.activate\(/, 'a click asks the window rather than deciding');
+});
+
+test("the preload exposes one bridge and sends one activation, on the model's names", () => {
+  assert.match(PRELOAD, new RegExp(`exposeInMainWorld\\('${BRIDGE_NAME}'`), 'the page finds one name');
+  assert.match(PRELOAD, new RegExp(`send\\('${ACTIVATE_CHANNEL}'`), 'on the channel the main process listens to');
+  assert.match(PRELOAD, /require\('electron'\)/, 'a sandboxed preload loads the electron module');
+
+  assert.doesNotMatch(
+    PRELOAD,
+    /ipcRenderer\.(?:invoke|sendSync|on|once|postMessage)/,
+    'one verb, not a channel of them',
+  );
+  assert.doesNotMatch(PRELOAD, /require\('node:/, 'no built-in reaches the page');
+});
+
+test('main hands the preload to its own page and never to a service view', () => {
+  assert.match(MAIN, /preload: CHROME_PRELOAD/, 'the window carries the bridge');
+  assert.match(MAIN, /preload\.cjs/);
+  assert.match(
+    MAIN,
+    /new WebContentsView\(\{ webPreferences: WEB_PREFERENCES \}\)/,
+    'a service view keeps the policy alone, so it cannot ask for anything',
+  );
+  assert.match(MAIN, /ipcMain\.on\(ACTIVATE_CHANNEL/);
+  assert.match(MAIN, /event\.sender !== mainWindow\.webContents/, 'only our own page may activate');
+  assert.match(MAIN, /createChrome\(/);
+  assert.match(MAIN, /chromeBounds\(width, height\)\.content/, 'a view fills the content area only');
+});
+
+});

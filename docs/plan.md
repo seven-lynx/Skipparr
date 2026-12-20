@@ -74,6 +74,10 @@ we would have to keep in step with their schema.
   and the updater's entry point.
 - `app/tabs.mjs`: the tab model - which views exist, what each one loads, and the order the
   strip shows. Pure, with the view constructor passed in.
+- `app/chrome.mjs`: the strip's buttons, the two heights and the rectangle a service view may
+  fill, and the one activation that presents a view - or hides them all for our own page.
+- `app/preload.cjs`: our own page's one bridge, `activate(id)` and nothing else. Sandboxed, so
+  CommonJS, and no service view is given it.
 - `app/policy.mjs`: the loopback allowlist, the scheme our own page is served over and the
   `webPreferences` every view gets, as data, so a test reads them instead of a review trusting
   them.
