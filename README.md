@@ -10,3 +10,9 @@ the show in `.rundown/`, which is local to this clone and never committed.
 ![progress](docs/badges/progress.svg)
 
 The count is rendered from `docs/platforms.json` and folded from the plan's segment pages; CI refuses a stale image.
+
+## Releasing
+
+`node scripts/release.mjs --dry-run` walks the pipeline and prints what a release would download,
+build and publish. `--publish` is what `.github/workflows/release.yml` runs when a feed moved, and
+`docs/plan.md` owns the order.

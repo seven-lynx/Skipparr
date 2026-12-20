@@ -218,7 +218,10 @@ One workflow, two jobs, on a schedule and on demand.
 - Only then does the job commit the new pin, bump Skipparr's version, and create the
   release at that commit, so a tag never points at a tree that disagrees with its own
   asset. The order is verify, selftest, commit, bump, tag, publish, and a failure above any
-  of those lines leaves the pin alone.
+  of those lines leaves the pin alone. The version is written before the tree rather than
+  after the gate, because the tree's own `package.json` and both artefact names carry it; a
+  stage that refuses restores those bytes, which is what leaves the pin and the version
+  alone.
 - Release notes name the three versions and the upstream commit behind each, which is also
   how the source offer required by the license is answered.
 

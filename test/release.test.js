@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { FetchError } from '../scripts/fetch.mjs';
+import { ReleaseError, bumpVersion, runRelease, writtenPin } from '../scripts/release.mjs';
+import { SERVICES, readPin } from '../scripts/upstream.mjs';
+
+/**
+ * The order, driven by a checkout and six fakes.
+ *
+ * The real run downloads 300 MB, spawns electron-builder, starts three services, commits and
+ * publishes. This file does none of that: each stage is a function handed in, and what is left to
+ * prove is the pipeline's own judgement - that the stages run in one order, that the version is
+ * written before the tree so the artefact names carry it, and that a refusal anywhere above the
+ * commit puts the pin and the shell version back exactly as they were.
+ */
+
+/** The real pin, read fresh per test: a cached copy would hide an edit made mid-run. */
+function pin() {
+  return readPin(new URL('../upstream.json', import.meta.url));
+}
+
+/** A checkout under the OS temp: the real pin and a shell version in a directory this test owns. */
+function checkout(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'skipparr-release-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  writeFileSync(join(dir, 'upstream.json'), `${JSON.stringify(pin(), null, 2)}\n`, 'utf8');
+  writeFileSync(
+    join(dir, 'package.json'),
+    `${JSON.stringify({ name: 'skipparr', version: '0.0.0', private: true }, null, 2)}\n`,
+    'utf8',
+  );
+
+  return dir;
+}
+
+/** One moved feed: the sonarr the pin holds, one patch ahead, as `watchFeeds` would report it. */
+function moved() {
+  const from = pin().apps.sonarr;
+  const version = '4.0.20.3015';
+
+  return [
+    {
+      service: 'sonarr',
+      from,
+      to: { ...from, version, asset: from.asset.replace(from.version, version), sha256: 'b'.repeat(64) },
+      fields: ['version', 'asset', 'sha256'],
+    },
+  ];
+}
+
+/**
+ * The six stages, recorded in the order they were called, plus the two files a test can compare
+ * before and after. `gateOk: false` is a gate that names one service, and `refuse` is the stage
+ * that throws instead of answering.
+ */
+function harness(t, { gateOk = true, refuse = null } = {}) {
+  const root = checkout(t);
+  const order = [];
+  const handed = {};
+
+  function failing(where) {
+    if (refuse === where) throw new FetchError('radarr', 'sha256 disagreed with the pin');
+  }
+
+  const collaborators = {
+    install: async (nextPin, options) => {
+      order.push('install');
+      handed.install = { pin: nextPin, options };
+      failing('install');
+      return [];
+    },
+    assembleTree: async (nextPin, options) => {
+      order.push('assemble');
+      const shell = JSON.parse(readFileSync(join(options.root, 'package.json'), 'utf8'));
+      handed.assemble = { pin: nextPin, shell, options };
+      failing('assemble');
+      return { tree: join(options.build, 'Skipparr'), manifest: { version: shell.version, apps: nextPin.apps, parts: ['vendor'] } };
+    },
+    gate: async (options) => {
+      order.push('gate');
+      handed.gate = options;
+      failing('gate');
+      const rows = SERVICES.map((service) => {
+        const pinned = pin().apps[service].version;
+        const passed = gateOk || service !== 'sonarr';
+        return { service, pinned, version: passed ? pinned : '4.0.19.3000', ok: passed, problem: null };
+      });
+      return { rows, ok: rows.every((row) => row.ok) };
+    },
+    build: async (manifest, options) => {
+      order.push('build');
+      handed.build = { manifest, options };
+      failing('build');
+      const base = join(options.out, `Skipparr-${manifest.version}-win-x64`);
+      return { installer: `${base}.exe`, portable: `${base}.zip`, manifest };
+    },
+    commit: async (options) => {
+      order.push('commit');
+      handed.commit = options;
+      return 'f'.repeat(40);
+    },
+    publish: async (options) => {
+      order.push('publish');
+      handed.publish = options;
+      return 'https://example.invalid/releases/v0.0.1';
+    },
+  };
+
+  async function run() {
+    return runRelease({
+      root,
+      pin: pin(),
+      moved: moved(),
+      clock: () => new Date('2026-12-20T05:00:00Z'),
+      ...collaborators,
+    });
+  }
+
+  return { root, order, handed, run };
+}
+
+test('a green run goes install, assemble, gate, build, commit, publish', async (t) => {
+  const h = harness(t);
+
+  const result = await h.run();
+
+  assert.deepEqual(h.order, ['install', 'assemble', 'gate', 'build', 'commit', 'publish']);
+  assert.equal(result.version, '0.0.1');
+  assert.equal(result.sha, 'f'.repeat(40));
+  assert.equal(result.pin.apps.sonarr.version, '4.0.20.3015');
+});
+
+test('the version is written before the tree, so both artefact names carry it', async (t) => {
+  const h = harness(t);
+
+  await h.run();
+
+  assert.equal(h.handed.assemble.shell.version, '0.0.1', 'the tree was assembled under the version being released');
+  assert.deepEqual(h.handed.publish.files, [
+    join(h.root, 'build', 'artifacts', 'Skipparr-0.0.1-win-x64.exe'),
+    join(h.root, 'build', 'artifacts', 'Skipparr-0.0.1-win-x64.zip'),
+  ]);
+});
+
+test('the pin is written, the shell version bumped, and the release named at the commit it made', async (t) => {
+  const h = harness(t);
+
+  await h.run();
+
+  const written = readPin(join(h.root, 'upstream.json'));
+  assert.equal(written.generated, '2026-12-20', 'the day the feeds were read');
+  assert.equal(written.apps.sonarr.version, '4.0.20.3015');
+  assert.equal(written.apps.sonarr.sha256, 'b'.repeat(64));
+  assert.equal(written.apps.radarr.version, pin().apps.radarr.version, 'the two that did not move are untouched');
+  assert.equal(JSON.parse(readFileSync(join(h.root, 'package.json'), 'utf8')).version, '0.0.1');
+
+  assert.deepEqual(h.handed.commit.files, ['upstream.json', 'package.json'], 'one commit carries the pin and the version');
+  assert.equal(
+    h.handed.commit.message,
+    'chore(release): pin radarr 7.0.3.10918, sonarr 4.0.20.3015, prowlarr 3.1.0.5799 and bump to 0.0.1',
+  );
+
+  assert.equal(h.handed.publish.tag, 'v0.0.1');
+  assert.equal(h.handed.publish.title, 'Skipparr 0.0.1');
+  assert.equal(h.handed.publish.target, 'f'.repeat(40), 'the tag names the commit this run made');
+  assert.match(
+    h.handed.publish.notes,
+    /## Sonarr\n\n- Repository: https:\/\/github\.com\/Sonarr\/Sonarr\n- Version: 4\.0\.20\.3015\n/,
+    'the notes carry the version being released',
+  );
+});
+
+test('a failed selftest leaves the pin and the version as they were, and creates no release', async (t) => {
+  const h = harness(t, { gateOk: false });
+  const pinBefore = readFileSync(join(h.root, 'upstream.json'));
+  const shellBefore = readFileSync(join(h.root, 'package.json'));
+
+  await assert.rejects(h.run(), (error) => {
+    assert.ok(error instanceof ReleaseError, `refused with ${error?.name}: ${error?.message}`);
+    assert.equal(error.message, 'selftest failed for sonarr, so nothing is published');
+    return true;
+  });
+
+  assert.deepEqual(readFileSync(join(h.root, 'upstream.json')), pinBefore, 'the pin is byte for byte the one it started with');
+  assert.deepEqual(readFileSync(join(h.root, 'package.json')), shellBefore, 'and so is the shell version');
+  assert.deepEqual(h.order, ['install', 'assemble', 'gate'], 'no build, no commit, no release');
+});
+
+test('every stage above the commit puts the bytes back when it refuses', async (t) => {
+  for (const stage of ['install', 'assemble', 'build']) {
+    const h = harness(t, { refuse: stage });
+    const pinBefore = readFileSync(join(h.root, 'upstream.json'));
+    const shellBefore = readFileSync(join(h.root, 'package.json'));
+
+    await assert.rejects(h.run(), (error) => {
+      assert.ok(error instanceof ReleaseError, `${stage}: refused with ${error?.name}: ${error?.message}`);
+      assert.match(error.message, new RegExp(`^release stopped \\(radarr: sha256 disagreed`));
+      return true;
+    });
+
+    assert.deepEqual(readFileSync(join(h.root, 'upstream.json')), pinBefore, `${stage}: the pin is unchanged`);
+    assert.deepEqual(readFileSync(join(h.root, 'package.json')), shellBefore, `${stage}: the version is unchanged`);
+    assert.ok(!h.order.includes('commit'), `${stage}: nothing was committed`);
+  }
+});
+
+test('a run with no commit or no publish refuses before it writes anything', async () => {
+  await assert.rejects(
+    runRelease({ root: '', pin: pin(), moved: moved(), publish: async () => {} }),
+    /commit was given nothing to commit with/,
+  );
+  await assert.rejects(
+    runRelease({ root: '', pin: pin(), moved: moved(), commit: async () => 'x' }),
+    /publish was given nothing to publish with/,
+  );
+});
+
+test('the pin is not written when nothing moved', () => {
+  assert.throws(
+    () => writtenPin(pin(), [], { generated: '2026-12-20' }),
+    /pin would be written with nothing moved, so a release would republish the three versions already published/,
+  );
+});
+
+test('the version bump walks the patch and refuses anything that is not one', () => {
+  assert.equal(bumpVersion('0.0.0'), '0.0.1');
+  assert.equal(bumpVersion('0.9.9'), '0.9.10');
+  assert.equal(bumpVersion('1.2.3'), '1.2.4');
+  assert.throws(() => bumpVersion('1.0'), /version is not three dotted numbers \(1\.0\)/);
+  assert.throws(() => bumpVersion(undefined), /version is not three dotted numbers/);
+});
+
+test('the release job runs the one verb, with a token that is not in the repository', () => {
+  const text = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+
+  assert.match(text, /^ {8}run: node scripts\/release\.mjs --publish$/m);
+  assert.match(text, /^ {10}GH_TOKEN: \$\{\{\s*secrets\.GITHUB_TOKEN\s*\}\}$/m);
+});
