@@ -63,3 +63,31 @@ export function wiringMarkup(facts) {
 
   return `<section class="wiring" data-wiring>${facts.map(factMarkup).join('')}</section>`;
 }
+
+/**
+ * What our page paints when the window has read nothing back: a sentence, not an empty section.
+ *
+ * A page opened outside the window, a launch whose services are still starting, and a first run
+ * that has not been answered all reach the page the same way - as nothing. An empty section would
+ * read as a chain with no promises in it, so the pane says which state it is in instead.
+ */
+export function nothingReadMarkup() {
+  return (
+    '<section class="wiring" data-wiring data-empty>' +
+    '<p class="wiring-empty">nothing has been read back from the three services yet</p>' +
+    '</section>'
+  );
+}
+
+/**
+ * The pane our page paints for the wiring: the facts the readback proved, or the sentence that
+ * says it read nothing.
+ *
+ * `facts` is what `readWiringBack` answered, pushed by the window once the plan has run - or
+ * `null` when it has not. A missing piece is already outstanding in those facts, with the reason
+ * the readback wrote, so this module never turns anything green on its own.
+ */
+export function wiringPane(facts) {
+  return { markup: Array.isArray(facts) ? wiringMarkup(facts) : nothingReadMarkup() };
+}
+

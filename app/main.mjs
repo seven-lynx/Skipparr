@@ -3,13 +3,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
-import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, LOG_CHANNEL, LOG_HEIGHT, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
+import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, LOG_CHANNEL, LOG_HEIGHT, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, WIRING_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
   createQuitPath,
   createTray,
   hideOnClose,
+  readState,
   revealWindow,
 } from './lifecycle.mjs';
 import {
@@ -22,7 +23,9 @@ import {
 } from './policy.mjs';
 import { workingSetBytes } from './memory.mjs';
 import { pollServices } from './services/poll.mjs';
+import { provisionFromPlan, readWiringBack } from './services/wiring.mjs';
 import { createTabHost } from './tabs.mjs';
+import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
 
 /**
  * The Electron main process: the one window this product is seen through.
@@ -42,6 +45,17 @@ import { createTabHost } from './tabs.mjs';
  * and exits, closing the window hides it to the tray, and the tray's Quit stops every service the
  * launch started before the app is allowed to quit. The decisions themselves live in
  * `lifecycle.mjs`; this file hands Electron's objects to them.
+ *
+ * The first run is the page's questions and the state machine's answer. `openPage` reads whether
+ * this launch was ever answered and pushes the questions when it was not; the reply travels back
+ * to `runWizard`, which refuses an answer it cannot use and writes the done fact only for one it
+ * can. A refusal goes back to the page, beside the form, and leaves no fact behind - so the next
+ * launch asks again rather than trusting a half-answer.
+ *
+ * What the plan landed is proved rather than assumed. Once the plan has run, `pushWiring` reads
+ * all three services' own lists back and pushes the four promised pieces to the page, so a piece
+ * that is missing is outstanding with the reason the readback wrote - never a green row nobody
+ * checked, and never an empty screen standing in for a chain.
  *
  * `npm test` never imports this file. A test that launched Electron would open a window, so the
  * suite reads the pin and the entry path from `package.json` instead, the launch is proven in
@@ -133,6 +147,15 @@ let logOpen = false;
 
 /** Re-places every view a launch built; `attachTabs` fills it in, and before that there is nothing. */
 let relayout = () => {};
+
+/**
+ * What the launch answered, once `boot` returned: its rows and the ports it allocated.
+ *
+ * Held as the promise rather than its value, because the window is up before the services are:
+ * an answer typed while they are still starting waits for them instead of provisioning against
+ * the ports a free machine would have used.
+ */
+let launch = null;
 
 /**
  * The rectangle a service view fills: the content area `chrome.mjs` lays out - the whole window
@@ -263,7 +286,71 @@ function createWindow() {
 
   void mainWindow.loadURL(CHROME_URL);
 
+  // The page is what asks to be told, and this is the moment it is ready to hear: the first run
+  // is decided once the bytes are loaded, so a page opened outside the window hears nothing.
+  mainWindow.webContents.on('did-finish-load', () => openPage(mainWindow));
+
   return mainWindow;
+}
+
+/**
+ * The first run, pushed to our own page: the questions to ask, or nothing at all.
+ *
+ * The fact is read from our state file, which is the one place the wizard's answer lives: a
+ * launch that was never answered is a first run, and a launch that was answered once paints no
+ * form. A state file that cannot be read is treated as a first run, because asking again is the
+ * answer that cannot leave a person with three services pointing at a root they never chose -
+ * and `runWizard` refuses in its own words if the file cannot be written either.
+ */
+function openPage(window) {
+  if (window === null || window.isDestroyed()) return;
+
+  let state;
+  try {
+    state = readState(ROOT);
+  } catch (error) {
+    console.error(`state: ${error.message}`);
+    state = {};
+  }
+
+  if (isFirstRun(state)) {
+    window.webContents.send(WIZARD_CHANNEL, { state: 'ask', questions: QUESTIONS });
+    window.webContents.send(WIRING_CHANNEL, null);
+
+    return;
+  }
+
+  window.webContents.send(WIZARD_CHANNEL, { state: 'answered' });
+
+  // The first run's answers are what the readback is compared against, and the state file kept
+  // the two facts a comparison needs - the media root and the client's kind - without the
+  // credentials. A launch that ran the plan yesterday is read back as honestly as one that ran it
+  // a minute ago: the screen exists to say what the services hold now.
+  void pushWiring(window, state.wizardPlan ?? null).catch((error) => console.error(`wiring: ${error.message}`));
+}
+
+/**
+ * What the three services hold, read back and pushed to our own page.
+ *
+ * `readWiringBack` is handed the root and the two facts the state file kept - the media root and
+ * the client's kind - so a root folder at another path, or a client of another kind, is
+ * outstanding rather than green. The ports are the launch's, so the read asks the processes this
+ * launch started and never the ports a free machine would have used. The facts travel as data:
+ * the page formats them and decides nothing.
+ */
+async function pushWiring(window, plan) {
+  const launched = launch === null ? null : await launch;
+
+  const back = await readWiringBack({
+    root: ROOT,
+    ports: launched?.ports,
+    mediaRoot: plan?.mediaRoot ?? null,
+    clientKind: plan?.downloadClient?.kind ?? null,
+  });
+
+  if (window.isDestroyed()) return;
+
+  window.webContents.send(WIRING_CHANNEL, back.facts);
 }
 
 /**
@@ -307,9 +394,41 @@ async function startServices(window) {
     // refuses; the tabs are what presents a service, not what makes it readable.
     startPolling(window, launched.services);
     chrome = attachTabs(window, launched.ports);
+
+    return launched;
   } catch (error) {
     console.error(`boot: ${error.message}`);
+
+    return null;
   }
+}
+
+/**
+ * Executes the plan the first run answered, against the services this launch started.
+ *
+ * The order is the wiring layer's, not the order a person answered: Prowlarr's applications,
+ * then the root folder and the quality profile, then the download client, over the ports `boot`
+ * allocated and the root this build owns. A call that refuses is a row there rather than an
+ * exception here, so one unreachable service does not abandon the other three pieces - and the
+ * credentials in this plan reach Radarr and Sonarr through their APIs and nothing else, because
+ * the plan is the state machine's and the state file kept only the root, the kind and the URL.
+ *
+ * The launch is awaited rather than assumed: an answer typed before `boot` returned waits for the
+ * services it is about, and a launch that refused is provisioned against the ports a free
+ * machine would have used, which is where those services are not.
+ */
+async function runPlan(window, plan) {
+  const launched = launch === null ? null : await launch;
+
+  const wired = await provisionFromPlan({ root: ROOT, ports: launched?.ports, plan });
+
+  for (const row of wired.rows) {
+    if (row.ok === false) console.error(`wiring ${row.step}: ${row.problem}`);
+  }
+
+  // The plan's rows say what each call answered; the readback is what the services' own lists say
+  // afterwards, which is the screen's verdict. A refused row is exactly why this still runs.
+  await pushWiring(window, plan);
 }
 
 /**
@@ -457,10 +576,47 @@ if (
       pushLog(target);
     });
 
+    // The first run's answers, from our own page and nowhere else. The state machine is what
+    // decides whether they are answers: a refusal is pushed back on the channel the questions
+    // came down, so the page shows it beside the form, and no done fact is written - which is
+    // what makes the next launch ask again.
+    ipcMain.on(WIZARD_ANSWER_CHANNEL, (event, answers) => {
+      const target = mainWindow;
+      if (target === null || event.sender !== target.webContents) return;
+
+      let answered;
+      try {
+        answered = runWizard({ root: ROOT, answers });
+      } catch (error) {
+        if (!(error instanceof WizardError)) console.error(`wizard: ${error.message}`);
+
+        target.webContents.send(WIZARD_CHANNEL, {
+          state: 'refused',
+          where: error.where ?? 'first run',
+          message: error.message ?? String(error),
+          questions: QUESTIONS,
+        });
+
+        return;
+      }
+
+      target.webContents.send(WIZARD_CHANNEL, { state: 'answered' });
+
+      // A launch that was already answered has no credentials to hand the services - the state
+      // file keeps the root, the kind and the URL and never the password - so only a first run
+      // executes the plan, and one that was answered is read back instead.
+      const plan = answered.plan ?? null;
+      if (answered.firstRun === true) {
+        void runPlan(target, plan).catch((error) => console.error(`wiring: ${error.message}`));
+      } else {
+        void pushWiring(target, plan).catch((error) => console.error(`wiring: ${error.message}`));
+      }
+    });
+
     const window = createWindow();
     createAppTray();
 
-    void startServices(window);
+    launch = startServices(window);
   });
 
   app.on('window-all-closed', () => {

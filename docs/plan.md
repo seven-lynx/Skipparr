@@ -164,6 +164,11 @@ to this document first.
 - **Credentials stay in the service that owns them.** The wizard writes a download client's
   password into Radarr and Sonarr through their APIs. It is never in a Skipparr file, and
   the log tail redacts what the services print.
+- **The first run's questions are the window's, and the page only paints them.** `app/wizard.mjs`
+  owns the questions and refuses an answer it cannot use, and our page imports nothing outside
+  `app/renderer/` - so the questions arrive over the preload bridge and an answer leaves the same
+  way. A refused answer travels back as the refusal and no done fact is written, which keeps every
+  check in the one module that can make it.
 
 ## Assumptions the pinned build settles
 
@@ -486,4 +491,20 @@ to "the phase that composes the shell".
 Out of scope: the first run. The wizard's answers, the provisioning calls and the readback screen that
 proves the chain are the next phase's steps; this one ends when the window shows three running
 services honestly, and a panel that has nothing to show says so.
+
+### Phase 10: The first run that never asked
+
+Every module a first run needs is in the tree and proved on its own - the wizard's state machine and its
+form, the provisioning calls, the readback - and nothing calls them. A person who installs Skipparr gets
+three services with no root folder, no quality profile and no download client, and a page that shows About.
+This phase is the questions, the calls they become, and the screen that says what landed.
+
+- A first launch asks for a media root and a download client, and a launch already answered asks nothing
+- An answer the state machine refuses is shown to the person, and no fact is written for it
+- The plan is executed against the three services the launch started, on the ports it allocated
+- The readback screen draws each promised piece, and a missing one is outstanding with its reason
+
+Out of scope: the update row, indexer accounts, any settings screen of our own beyond the wizard's answers,
+and a retry beyond running the wiring again. A half-built chain is reported by the readback, not hidden by a
+retry loop.
 
