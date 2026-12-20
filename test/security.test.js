@@ -146,6 +146,20 @@ function exempt(hit) {
   return PLACEHOLDERS.some((placeholder) => placeholder.value === hit.value);
 }
 
+/**
+ * The trees a clone keeps for itself: a tool's scratch, a build output, an installed dependency.
+ *
+ * Nothing under one is reviewed or shipped, so a tracked path there is bytes a reader never chose
+ * and a release would carry. `.openclaw` earned its line the hard way: a compile cache was
+ * committed once, and this list is what stops the next one from being reviewed by nobody.
+ */
+const SCRATCH = ['.openclaw/', 'node_modules/', 'vendor/', 'build/', '.rundown/', '.clinerules/', '.github/skills/'];
+
+/** The files in `files` that live under a tree this clone keeps for itself. */
+function scratchOf(files) {
+  return files.filter((name) => SCRATCH.some((tree) => name.startsWith(tree)));
+}
+
 test('no tracked file holds a credential the pin did not publish', () => {
   const files = trackedFiles();
   const hits = scan(files, readTracked);
@@ -190,6 +204,18 @@ test('every shape catches a planted credential, so the scan can fail', () => {
     hits.filter((hit) => hit.shape === 'apiKey').map((hit) => hit.value),
     [key],
     'the value is what an exemption would have to name, not the line it sits in',
+  );
+});
+
+test('no tracked file lives under a tree this clone keeps for itself', () => {
+  const files = trackedFiles();
+
+  assert.deepEqual(scratchOf(files), [], 'a scratch tree is ignored rather than tracked, and this names the path that leaked');
+
+  assert.deepEqual(
+    scratchOf(['.openclaw/tmp/node-compile-cache/ab12', 'app/main.mjs']),
+    ['.openclaw/tmp/node-compile-cache/ab12'],
+    'the check still reads a path a tool would write, so a green run is not an empty list',
   );
 });
 
