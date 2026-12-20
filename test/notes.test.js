@@ -80,6 +80,17 @@ test('the notes are built from the pin being released, not the one it replaced',
   assert.ok(!notes.includes(`- Version: ${from.version}`), 'not the version it replaced');
 });
 
+test('the notes say the build is unsigned, so the warning on first run is predicted', () => {
+  const notes = releaseNotes({ version: '0.1.0', pin: pin() });
+
+  assert.match(
+    notes,
+    /This build is unsigned: neither the installer nor the portable zip carries a code-signing\s+certificate/,
+    'the body states what the bytes are',
+  );
+  assert.match(notes, /Windows may warn on the first run/, 'and what a person will see because of it');
+});
+
 test('a version that is not three dotted numbers is refused before a body is built', () => {
   assert.throws(
     () => releaseNotes({ version: '0.0', pin: pin() }),
