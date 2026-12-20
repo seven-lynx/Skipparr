@@ -74,8 +74,11 @@ we would have to keep in step with their schema.
   and the updater's entry point.
 - `app/tabs.mjs`: the tab model - which views exist, what each one loads, and the order the
   strip shows. Pure, with the view constructor passed in.
-- `app/policy.mjs`: the loopback allowlist and the `webPreferences` every view gets, as
-  data, so a test reads them instead of a review trusting them.
+- `app/policy.mjs`: the loopback allowlist, the scheme our own page is served over and the
+  `webPreferences` every view gets, as data, so a test reads them instead of a review trusting
+  them.
+- `app/boot.mjs`: what a launch starts - the three services prepared from the vendor tree,
+  started in pin order and handed to the quit path, with a refusal kept as a row.
 - `app/logs.mjs`: the log tail - a ring buffer over a service's own log file, redacted.
 - `app/lifecycle.mjs`: single instance, tray, start at login, and the quit path that stops
   every child.
@@ -139,7 +142,10 @@ to this document first.
   the panes and the wizard are one document under `app/renderer/`, loaded into a view of our own
   whose preload exposes the answers the window already holds - a status report, a log tail, a
   restart, the update answer. No service view is given that bridge, and no script is injected
-  into a service's page.
+  into a service's page. It is the surface Skipparr opens on, with the three services as tabs
+  beside it, and it is served over a scheme this product registers as privileged rather than from
+  `file://`: Chromium refuses a module `import` from an opaque origin, the bar is a module, and a
+  bar that never paints is exactly the failure the surface exists to prevent.
 - **Closing is not quitting.** Closing the window hides to the tray and leaves the three
   running; Quit, an OS shutdown, and a second launch of a running Skipparr all stop them.
 - **Skipparr's version is semver from 0.** A patch for each upstream republish, a minor for
@@ -462,7 +468,8 @@ of them. This phase is the composition, and it is the one the eighth phase's out
 to "the phase that composes the shell".
 
 - The main process starts the three services from vendor, and the quit path stops what it started
-- The window loads its own chrome, with the strip over the service views and the bar under them
+- The window opens on its own page - the strip naming Skipparr and then each service - with the
+  service views under the strip and the bar beneath them
 - The status bar's three slots carry reports read from the services, and a silent one reads unknown
 - About reports the memory it measured, and a tab carries its own log tail and a restart of that
   service alone

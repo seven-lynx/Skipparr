@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, Menu, Tray, WebContentsView, nativeImage } from 'electron';
+import { fileURLToPath } from 'node:url';
+import { app, BrowserWindow, Menu, Tray, WebContentsView, nativeImage, protocol } from 'electron';
+import { boot, probePort } from './boot.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
@@ -8,8 +11,14 @@ import {
   hideOnClose,
   revealWindow,
 } from './lifecycle.mjs';
-import { WEB_PREFERENCES, applyPolicy } from './policy.mjs';
-import { PREFERRED } from './services/layout.mjs';
+import {
+  CHROME_SCHEME,
+  CHROME_URL,
+  WEB_PREFERENCES,
+  applyPolicy,
+  chromeFile,
+  isChromeUrl,
+} from './policy.mjs';
 import { createTabHost } from './tabs.mjs';
 
 /**
@@ -19,30 +28,53 @@ import { createTabHost } from './tabs.mjs';
  * `main`. Electron is pinned to an exact version and is the only stack the tree installs, so a
  * rebuild cannot hand the user a different Chromium than the one the suite was proven against.
  *
- * The window carries one tab per service. A view is created the first time its tab is activated
- * and reused after, so an unused tab costs nothing. One process owns the window, the tray and
- * the services: a second launch raises the first window and exits, closing the window hides it
- * to the tray, and the tray's Quit stops every service before the app is allowed to quit. The
+ * The window opens on Skipparr's own page, and the three services start behind it. The page is
+ * served over a scheme this file registers, because Chromium refuses a page's module import from
+ * a `file://` origin and a bar that never paints is the failure that would hide. Each service is
+ * a tab beside our page: a view is created the first time its tab is activated and reused after,
+ * so an unused tab costs nothing. One process owns the window, the tray and the services: a
+ * second launch raises the first window and exits, closing the window hides it to the tray, and
+ * the tray's Quit stops every service the launch started before the app is allowed to quit. The
  * decisions themselves live in `lifecycle.mjs`; this file hands Electron's objects to them.
  *
  * `npm test` never imports this file. A test that launched Electron would open a window, so the
- * suite reads the pin and the entry path from `package.json` instead, and the tab model is
- * proven with a view constructor handed in rather than with `WebContentsView`.
+ * suite reads the pin and the entry path from `package.json` instead, the launch is proven in
+ * `boot.mjs` with its collaborators handed in, and the tab model is proven with a view
+ * constructor handed in rather than with `WebContentsView`.
  */
+
+/**
+ * Our own page's scheme, registered before the app is ready because that is the only moment the
+ * call works. A standard scheme is what gives the page a real origin, and a real origin is what
+ * its module import needs; `secure` and a fetch API are what a page loaded this way expects.
+ */
+protocol.registerSchemesAsPrivileged([
+  { scheme: CHROME_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
 
 /** Our own facts live under `%LOCALAPPDATA%\Skipparr`, never in the checkout. */
 const ROOT = join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'Skipparr');
 
+/** The vendor tree this build starts from: beside the app when packaged, in the checkout otherwise. */
+const TREE = app.isPackaged ? join(process.resourcesPath, 'vendor') : join(app.getAppPath(), 'vendor');
+
+/** The renderer tree our own page is served from, beside this file. */
+const CHROME_ROOT = fileURLToPath(new URL('./renderer/', import.meta.url));
+
 /**
- * The services this process stops on quit, registered as each supervisor starts.
+ * Every supervisor a launch handed over, in the order it came up.
  *
- * A service that never started is not in the list, so quitting asks only the ones that own a
- * process. The quit path stops each before it quits the app.
+ * The quit path is built before a launch can finish, so it is handed one stop that reads this
+ * list when the quit arrives. A list captured at construction would be empty by definition, and
+ * the three children it exists to stop would outlive the window.
  */
-const services = [];
+const running = [];
+
+/** The quit path's one stop: whatever a launch registered, stopped together. */
+const stopRunning = () => Promise.all(running.map((service) => service.stop()));
 
 /** Stops every service and then quits; installed for the tray and for an OS shutdown alike. */
-const quitPath = createQuitPath({ app, services });
+const quitPath = createQuitPath({ app, services: [stopRunning] });
 quitPath.install();
 
 /** Held so a second window is never created, and so `closed` can release the first. */
@@ -78,10 +110,11 @@ function createServiceView(window, tab) {
 }
 
 /**
- * The three tabs, on the ports handed in, with a view built the first time each is shown.
+ * The three tabs, on the ports the launch prepared, with a view built the first time one is
+ * shown.
  *
- * `ports` is the layout's answer. The ready path passes the preferred ports, which are what a
- * free machine records.
+ * `ports` is the launch's answer, so a tab points at the process that belongs to it rather than
+ * at the port a free machine would have used.
  */
 function attachTabs(window, ports) {
   const shown = [];
@@ -106,12 +139,40 @@ function attachTabs(window, ports) {
 
   window.on('resize', placeShown);
   window.on('ready-to-show', placeShown);
-  host.activate(host.tabs[0].id);
 
+  // Nothing is presented here. The strip is what presents a tab, and until it does, our own page
+  // is what the window shows; a view that was never activated was never created either.
   return host;
 }
 
-/** The window the whole application is seen through: dark until a service's page fills it. */
+/**
+ * Serves our own page: one handler, over the renderer tree, and nothing else on this scheme.
+ *
+ * `file://` cannot host it - Chromium refuses the page's module import from an opaque origin -
+ * so the bytes come from a scheme this process registered. The content type is explicit because
+ * a module script served as anything but JavaScript is refused, and a 404 is what a path outside
+ * the renderer tree gets: the handler never reads a file `chromeFile` did not name.
+ */
+function serveChrome() {
+  protocol.handle(CHROME_SCHEME, (request) => {
+    const found = chromeFile(request.url, CHROME_ROOT);
+
+    if (found === null) {
+      return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain' } });
+    }
+
+    return new Response(readFileSync(found.file), { headers: { 'content-type': found.type } });
+  });
+}
+
+/**
+ * The window the whole application is seen through: our own page, before any service answers.
+ *
+ * The page is ours and the window may not leave it: a navigation that is not this scheme and
+ * this host is refused before it happens, so the surface a user opens Skipparr on cannot become
+ * a browser. The load is not awaited - a paint that failed is not a launch that failed - and the
+ * window exists either way, so the tray's Quit is always reachable.
+ */
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -119,6 +180,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 600,
     backgroundColor: '#101014',
+    webPreferences: WEB_PREFERENCES,
   });
 
   mainWindow.on('closed', () => {
@@ -126,7 +188,12 @@ function createWindow() {
   });
 
   hideOnClose({ window: mainWindow, isQuitting: quitPath.isQuitting });
-  attachTabs(mainWindow, PREFERRED);
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!isChromeUrl(url)) event.preventDefault();
+  });
+
+  void mainWindow.loadURL(CHROME_URL);
 
   return mainWindow;
 }
@@ -151,6 +218,29 @@ function createAppTray() {
   return tray;
 }
 
+/**
+ * Starts the three services behind a window that is already up.
+ *
+ * The window is created first, so a launch shows Skipparr at once: a service that takes twenty
+ * seconds to answer is a bar that says so, not an application that has not appeared. A launch
+ * that cannot run at all - no tree, no probe - is named once on stderr and the window stays
+ * open, because the tray's Quit is the way out of it.
+ */
+async function startServices(window) {
+  try {
+    const launched = await boot({
+      tree: TREE,
+      root: ROOT,
+      probe: probePort,
+      register: (service) => running.push(service),
+    });
+
+    attachTabs(window, launched.ports);
+  } catch (error) {
+    console.error(`boot: ${error.message}`);
+  }
+}
+
 if (
   claimSingleInstance({
     app,
@@ -159,8 +249,12 @@ if (
 ) {
   app.whenReady().then(() => {
     applyStartAtLogin({ root: ROOT, app });
-    createWindow();
+    serveChrome();
+
+    const window = createWindow();
     createAppTray();
+
+    void startServices(window);
   });
 
   app.on('window-all-closed', () => {
