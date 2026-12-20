@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { FetchError } from '../scripts/fetch.mjs';
-import { ReleaseError, bumpVersion, runRelease, writtenPin } from '../scripts/release.mjs';
+import { ReleaseError, bumpVersion, keptPin, namedVersion, runRelease, writtenPin } from '../scripts/release.mjs';
 import { SERVICES, readPin } from '../scripts/upstream.mjs';
 
 /**
@@ -57,7 +57,7 @@ function moved() {
  * before and after. `gateOk: false` is a gate that names one service, and `refuse` is the stage
  * that throws instead of answering.
  */
-function harness(t, { gateOk = true, refuse = null } = {}) {
+function harness(t, { gateOk = true, refuse = null, movement = null, version = null, exists = null } = {}) {
   const root = checkout(t);
   const order = [];
   const handed = {};
@@ -114,7 +114,9 @@ function harness(t, { gateOk = true, refuse = null } = {}) {
     return runRelease({
       root,
       pin: pin(),
-      moved: moved(),
+      moved: movement ?? moved(),
+      version,
+      exists,
       clock: () => new Date('2026-12-20T05:00:00Z'),
       ...collaborators,
     });
@@ -237,6 +239,64 @@ test('the version bump walks the patch and refuses anything that is not one', ()
 test('the release job runs the one verb, with a token that is not in the repository', () => {
   const text = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
 
-  assert.match(text, /^ {8}run: node scripts\/release\.mjs --publish$/m);
+  assert.match(text, /^ {8}run: node scripts\/release\.mjs --publish /m, 'the one verb, with the first-release flag it may carry');
   assert.match(text, /^ {10}GH_TOKEN: \$\{\{\s*secrets\.GITHUB_TOKEN\s*\}\}$/m);
+});
+
+test('a first release keeps the pin, takes the version it is handed, and publishes at it', async (t) => {
+  const h = harness(t, { movement: [], version: '0.1.0' });
+
+  const result = await h.run();
+
+  assert.deepEqual(
+    h.order,
+    ['install', 'assemble', 'gate', 'build', 'commit', 'publish'],
+    'no stage is skipped for lack of a movement',
+  );
+  assert.equal(result.version, '0.1.0');
+  assert.deepEqual(result.pin.apps, pin().apps, 'the pin as it stands is what ships');
+  assert.equal(result.pin.generated, '2026-12-20', 're-stamped with the day it was released');
+  assert.equal(JSON.parse(readFileSync(join(h.root, 'package.json'), 'utf8')).version, '0.1.0');
+  assert.equal(h.handed.publish.tag, 'v0.1.0');
+  assert.equal(h.handed.publish.title, 'Skipparr 0.1.0');
+  assert.match(h.handed.commit.message, /^chore\(release\): pin .+ and bump to 0\.1\.0$/);
+});
+
+test('a first release refuses a version that is not newer than the shell, before any stage runs', async (t) => {
+  const h = harness(t, { movement: [], version: '0.0.0' });
+
+  await assert.rejects(h.run(), (error) => {
+    assert.ok(error instanceof ReleaseError, `refused with ${error?.name}: ${error?.message}`);
+    assert.equal(error.message, "version 0.0.0 is not newer than the shell's 0.0.0");
+    return true;
+  });
+
+  assert.deepEqual(h.order, [], 'nothing was downloaded, assembled, built or published');
+});
+
+test('a tag the remote already carries refuses before any stage runs', async (t) => {
+  const h = harness(t, { movement: [], version: '0.1.0', exists: async (tag) => tag === 'v0.1.0' });
+
+  await assert.rejects(h.run(), (error) => {
+    assert.ok(error instanceof ReleaseError, `refused with ${error?.name}: ${error?.message}`);
+    assert.equal(error.message, 'tag v0.1.0 is already on the remote, so a release would republish');
+    return true;
+  });
+
+  assert.deepEqual(h.order, [], 'a refusal before the first stage leaves nothing to put back');
+});
+
+test('a named version is compared as three numbers, not as the string it is written as', () => {
+  assert.equal(namedVersion('0.1.0', { shell: '0.0.0' }), '0.1.0');
+  assert.equal(namedVersion('1.0.0', { shell: '0.9.9' }), '1.0.0');
+  assert.throws(() => namedVersion('0.9.10', { shell: '0.10.0' }), /is not newer than the shell's 0\.10\.0/);
+  assert.throws(() => namedVersion('0.1', { shell: '0.0.0' }), /version is not three dotted numbers \(0\.1\)/);
+});
+
+test('a kept pin is the one it was handed, stamped with the day it was released', () => {
+  const kept = keptPin(pin(), { generated: '2026-12-20' });
+
+  assert.equal(kept.generated, '2026-12-20');
+  assert.deepEqual(kept.apps, pin().apps, 'no service moves, because nothing did');
+  assert.throws(() => keptPin(pin(), { generated: '20-12-2026' }), /generated is not a YYYY-MM-DD date/);
 });

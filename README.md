@@ -32,6 +32,8 @@ npm test                  # the suite: node:test, no network, no real service, n
 
 `node scripts/release.mjs --dry-run` walks the release pipeline and prints what a release would download, build and publish. `--publish` is what `.github/workflows/release.yml` runs when a feed moved, and `docs/plan.md` owns the order.
 
+The one release a movement cannot start is the first, because the pin is current and nothing was ever published. It is dispatched with the version it publishes at: `gh workflow run release.yml -f version=0.1.0`, or `node scripts/release.mjs --publish --first 0.1.0` on a checkout that holds `GH_TOKEN`. The version must be newer than `package.json`'s, and a tag the remote already carries is refused before anything is downloaded.
+
 Moving one app to a version the watcher has not reached - or proving a pin by hand when the schedule cannot run - is `docs/hand-pin.md`: the four facts read off the release, the one entry edited in `upstream.json`, and the suite and the selftest that prove the build.
 
 ## Licensing

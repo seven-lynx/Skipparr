@@ -38,9 +38,25 @@ test('the release job hangs off the watcher and cannot run on an exit 3', () => 
 
   assert.match(text, /^ {2}release:\s*$/m);
   assert.match(text, /^ {4}needs: watch$/m, 'the release job waits for the comparison');
-  assert.match(text, /^ {4}if: needs\.watch\.outputs\.moved == 'true'$/m, 'and only a movement starts it');
+  assert.match(
+    text,
+    /^ {4}if: needs\.watch\.outputs\.moved == 'true' \|\| inputs\.version != ''$/m,
+    'a movement starts it, or a dispatch that names the version',
+  );
   assert.ok(text.includes('moved: ${{ steps.watch.outputs.moved }}'), 'the watch job answers with one output');
   assert.match(text, /^ {8}id: watch$/m);
+});
+
+test('a first release is dispatched with the version it publishes at', () => {
+  const text = workflow();
+
+  assert.match(text, /^ {2}workflow_dispatch:\s*\n {4}inputs:\s*\n {6}version:/m, 'the person names the version');
+  assert.match(text, /^ {8}required: false$/m, 'watching without a version is still the default');
+  assert.match(
+    text,
+    /\$\{\{ inputs\.version != '' && format\('--first \{0\}', inputs\.version\) \|\| '' \}\}/,
+    'the flag reaches the verb only when the version is there',
+  );
 });
 
 test('exit 3 becomes moved=false and a green run, and any other failure stays red', () => {

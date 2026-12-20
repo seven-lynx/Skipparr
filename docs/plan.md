@@ -265,6 +265,12 @@ One workflow, two jobs, on a schedule and on demand.
 - Release notes name the three versions and the upstream commit behind each, which is also
   how the source offer required by the license is answered.
 
+The one release a movement cannot start is the first: the pin is current because nothing was
+ever published, so `--first <version>` names the version it publishes at, keeps the pin as it
+stands, and refuses a tag the remote already carries. The order above is unchanged and the
+selftest still decides, but the version is a person's number, because the walk only ever takes
+a patch.
+
 The installed build updates itself from the same feed: `latest.yml` on this repository's
 latest release. The portable zip cannot replace its own files while running, and its About
 tab says so rather than pretending.
