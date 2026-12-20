@@ -529,3 +529,19 @@ Out of scope: downloading or running an installer, a restart into a newer releas
 check while a service tab covers our page. A newer release is reported; replacing this build is the
 installer's job, and the portable zip says it cannot do that at all.
 
+### Phase 12: The release that never shipped
+
+Nine phases are in the tree, the pin is current, and no Skipparr has ever been released: the pipeline
+answers "nothing moved" and stops before a version is bumped, `package.json` still says 0.0.0, and no tag
+exists. This phase is the gate run on the tree that would ship, the path a pin that has not moved still
+takes to a published asset, and the notes the signing decision already defaulted to.
+
+- The selftest passes on a tree assembled from the pin: three services, versions equal the pin, no window
+- A first release keeps the pin and takes a version a person names, and a tag that already exists is refused
+- The notes name the three versions and the source commit behind each, and say the build is unsigned
+- README and this document say how the first release is cut, and the published count matches the fold
+
+Out of scope: buying the certificate the register still holds open, delta updates, an updater for the
+portable zip, and any installer run from our chrome. The publish is the owner's dispatch - this phase ends
+at a green gate and the one command a person runs.
+
