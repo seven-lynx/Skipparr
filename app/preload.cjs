@@ -81,4 +81,14 @@ contextBridge.exposeInMainWorld('skipparr', {
    * refuses one it cannot use and decides whether the first run is done; nothing is decided here.
    */
   answerWizard: (answers) => ipcRenderer.send('skipparr:wizard-answer', answers),
+
+  /**
+   * Hear what the three services hold, read back in the main process after the plan ran: one row
+   * per promised piece, present or outstanding with its reason. `null` means nothing was read.
+   */
+  onWiring: (handler) => {
+    if (typeof handler !== 'function') return;
+
+    ipcRenderer.on('skipparr:wiring', (_event, facts) => handler(facts));
+  },
 });

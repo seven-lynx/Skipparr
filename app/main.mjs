@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
-import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, LOG_CHANNEL, LOG_HEIGHT, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
+import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, LOG_CHANNEL, LOG_HEIGHT, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, WIRING_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
@@ -23,7 +23,7 @@ import {
 } from './policy.mjs';
 import { workingSetBytes } from './memory.mjs';
 import { pollServices } from './services/poll.mjs';
-import { provisionFromPlan } from './services/wiring.mjs';
+import { provisionFromPlan, readWiringBack } from './services/wiring.mjs';
 import { createTabHost } from './tabs.mjs';
 import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
 
@@ -51,6 +51,11 @@ import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
  * to `runWizard`, which refuses an answer it cannot use and writes the done fact only for one it
  * can. A refusal goes back to the page, beside the form, and leaves no fact behind - so the next
  * launch asks again rather than trusting a half-answer.
+ *
+ * What the plan landed is proved rather than assumed. Once the plan has run, `pushWiring` reads
+ * all three services' own lists back and pushes the four promised pieces to the page, so a piece
+ * that is missing is outstanding with the reason the readback wrote - never a green row nobody
+ * checked, and never an empty screen standing in for a chain.
  *
  * `npm test` never imports this file. A test that launched Electron would open a window, so the
  * suite reads the pin and the entry path from `package.json` instead, the launch is proven in
@@ -310,11 +315,42 @@ function openPage(window) {
 
   if (isFirstRun(state)) {
     window.webContents.send(WIZARD_CHANNEL, { state: 'ask', questions: QUESTIONS });
+    window.webContents.send(WIRING_CHANNEL, null);
 
     return;
   }
 
   window.webContents.send(WIZARD_CHANNEL, { state: 'answered' });
+
+  // The first run's answers are what the readback is compared against, and the state file kept
+  // the two facts a comparison needs - the media root and the client's kind - without the
+  // credentials. A launch that ran the plan yesterday is read back as honestly as one that ran it
+  // a minute ago: the screen exists to say what the services hold now.
+  void pushWiring(window, state.wizardPlan ?? null).catch((error) => console.error(`wiring: ${error.message}`));
+}
+
+/**
+ * What the three services hold, read back and pushed to our own page.
+ *
+ * `readWiringBack` is handed the root and the two facts the state file kept - the media root and
+ * the client's kind - so a root folder at another path, or a client of another kind, is
+ * outstanding rather than green. The ports are the launch's, so the read asks the processes this
+ * launch started and never the ports a free machine would have used. The facts travel as data:
+ * the page formats them and decides nothing.
+ */
+async function pushWiring(window, plan) {
+  const launched = launch === null ? null : await launch;
+
+  const back = await readWiringBack({
+    root: ROOT,
+    ports: launched?.ports,
+    mediaRoot: plan?.mediaRoot ?? null,
+    clientKind: plan?.downloadClient?.kind ?? null,
+  });
+
+  if (window.isDestroyed()) return;
+
+  window.webContents.send(WIRING_CHANNEL, back.facts);
 }
 
 /**
@@ -381,7 +417,7 @@ async function startServices(window) {
  * services it is about, and a launch that refused is provisioned against the ports a free
  * machine would have used, which is where those services are not.
  */
-async function runPlan(plan) {
+async function runPlan(window, plan) {
   const launched = launch === null ? null : await launch;
 
   const wired = await provisionFromPlan({ root: ROOT, ports: launched?.ports, plan });
@@ -389,6 +425,10 @@ async function runPlan(plan) {
   for (const row of wired.rows) {
     if (row.ok === false) console.error(`wiring ${row.step}: ${row.problem}`);
   }
+
+  // The plan's rows say what each call answered; the readback is what the services' own lists say
+  // afterwards, which is the screen's verdict. A refused row is exactly why this still runs.
+  await pushWiring(window, plan);
 }
 
 /**
@@ -564,10 +604,12 @@ if (
 
       // A launch that was already answered has no credentials to hand the services - the state
       // file keeps the root, the kind and the URL and never the password - so only a first run
-      // executes the plan.
+      // executes the plan, and one that was answered is read back instead.
       const plan = answered.plan ?? null;
       if (answered.firstRun === true) {
-        void runPlan(plan).catch((error) => console.error(`wiring: ${error.message}`));
+        void runPlan(target, plan).catch((error) => console.error(`wiring: ${error.message}`));
+      } else {
+        void pushWiring(target, plan).catch((error) => console.error(`wiring: ${error.message}`));
       }
     });
 

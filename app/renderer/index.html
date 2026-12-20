@@ -137,6 +137,24 @@
     background: #241417;
     color: #e5a1a1;
   }
+  /* The readback: one row per promised piece. A row is green only when the readback proved it,
+     and an outstanding row names the piece that is missing rather than colouring the gap in. */
+  #wiring { max-width: 560px; }
+  .wiring-fact {
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    border: 1px solid #26262e;
+    border-radius: 6px;
+  }
+  .wiring-fact h3 { margin: 0 0 4px; font-size: 13px; color: #d8d8de; }
+  .wiring-fact.present { border-color: #2c5c3a; }
+  .wiring-fact.outstanding { border-color: #5c4a2c; }
+  .wiring-promise { margin: 0; color: #9a9aa6; }
+  .wiring-status { margin: 6px 0 0; font-weight: 600; }
+  .wiring-fact.present .wiring-status { color: #3fb95f; }
+  .wiring-fact.outstanding .wiring-status { color: #d8a520; }
+  .wiring-missing { margin: 6px 0 0; padding-left: 18px; color: #9a9aa6; }
+  .wiring-empty { margin: 0; color: #9a9aa6; }
   /* The bar's three slots, told apart from the one control the bar carries. */
   #slots { display: flex; gap: 24px; align-items: center; }
   #log-toggle {
@@ -205,11 +223,12 @@
     <button type="button" class="tab" data-tab="sonarr" aria-pressed="false">Sonarr</button>
     <button type="button" class="tab" data-tab="prowlarr" aria-pressed="false">Prowlarr</button>
   </nav>
-  <!-- The page's panes: the first run's questions and the panel about this build. The window
-       pushes each of them and this page paints what it is handed, so no pane replaces another
-       and none of them decides anything. -->
+  <!-- The page's panes: the first run's questions, what the plan landed, and the panel about
+       this build. The window pushes each of them and this page paints what it is handed, so no
+       pane replaces another and none of them decides anything. -->
   <main id="page" aria-label="Skipparr">
     <section id="first-run" aria-live="polite" hidden></section>
+    <section id="wiring" aria-live="polite"></section>
     <section id="about"></section>
   </main>
   <!-- The log drawer: the active service's tail and the one restart that service alone. The
@@ -226,10 +245,12 @@
     import { logMarkup } from './logpane.js';
     import { statusEntries, barMarkup } from './status.js';
     import { readAnswers, wizardPane } from './wizard.js';
+    import { wiringPane } from './wiring.js';
 
     const strip = document.getElementById('strip');
     const slots = document.getElementById('slots');
     const firstRun = document.getElementById('first-run');
+    const wiring = document.getElementById('wiring');
     const about = document.getElementById('about');
     const pane = document.getElementById('logpane');
     const toggle = document.getElementById('log-toggle');
@@ -260,6 +281,17 @@
     };
 
     /**
+     * Paint the readback: one row per promised piece, present or outstanding with its reason.
+     *
+     * The verdict is the window's - `readWiringBack` answered it in the main process - so this
+     * module only formats it. Handed nothing, the pane says it has read nothing rather than
+     * showing an empty section, because a blank screen would read as a chain with no promises.
+     */
+    window.renderWiring = (facts) => {
+      wiring.innerHTML = wiringPane(facts).markup;
+    };
+
+    /**
      * Paint the log drawer from the window's own state.
      *
      * The window is what decides whether the drawer is open - it is the thing that has to leave
@@ -277,11 +309,13 @@
     };
 
     // Before the first answer, every slot is the truth about that: three unknowns, a page that
-    // measured nothing, a drawer that is closed and no form the window has not asked for.
+    // measured nothing, a drawer that is closed, no form the window has not asked for, and a
+    // readback that has not happened.
     window.renderStatus({});
     window.renderAbout({});
     window.renderLog({ open: false });
     window.renderWizard({ state: 'answered' });
+    window.renderWiring(null);
 
     // The window reads the three services and pushes the reports; this page formats them and
     // decides nothing. A document opened outside the window has no bridge, so it keeps the three
@@ -296,6 +330,9 @@
 
     // And for the first run: the questions, or the refusal an answer earned.
     globalThis.skipparr?.onWizard?.((payload) => window.renderWizard(payload));
+
+    // And for what the plan landed: the three services' own answer, read back by the window.
+    globalThis.skipparr?.onWiring?.((facts) => window.renderWiring(facts));
 
     /**
      * The form's one button sends the answers as they were typed.

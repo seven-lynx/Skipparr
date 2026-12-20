@@ -74,6 +74,15 @@ export const WIZARD_CHANNEL = 'skipparr:wizard';
 /** The one channel our page may send a first run's answers on: the answers, and nothing else. */
 export const WIZARD_ANSWER_CHANNEL = 'skipparr:wizard-answer';
 
+/**
+ * The channel the wiring readback arrives on: the four promised pieces, each with what the
+ * services answered about it.
+ *
+ * The page cannot read a service - it has no key and no socket - so the readback is made in the
+ * main process once the plan has run, and the verdict travels here as data.
+ */
+export const WIRING_CHANNEL = 'skipparr:wiring';
+
 /** The one name the preload exposes to our page, and no service view is given it. */
 export const BRIDGE_NAME = 'skipparr';
 
