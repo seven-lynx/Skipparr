@@ -132,6 +132,36 @@ export async function checkForUpdate({ current, portable = false, feed = FEED, g
 }
 
 /**
+ * The feed's answer, or the reason there is none.
+ *
+ * `checkForUpdate` throws when the feed cannot be read - a 404 from a release that has not been cut
+ * yet, a socket that closed, a document carrying no version - and a window that called it directly
+ * would have to catch that wherever it paints. This is the same read answering instead of throwing:
+ * the state `checkForUpdate` computed, or `{ state: 'unreadable', reason }` naming what failed.
+ * Nothing is downloaded and nothing is replaced by asking.
+ *
+ * Only an `UpdaterError` becomes an answer. Anything else is a caller's mistake - an argument of the
+ * wrong shape - and rethrowing it keeps that a defect rather than a sentence about the network.
+ *
+ * A portable build is decided before the read: it cannot replace its own files whatever the feed
+ * says, so a feed that failed to load is not the reason it cannot update, and asking is a request
+ * nobody can act on.
+ */
+export async function readUpdate({ current, portable = false, feed = FEED, get = GET } = {}) {
+  if (portable) {
+    return updateState({ current, latest: null, portable: true });
+  }
+
+  try {
+    return await checkForUpdate({ current, portable, feed, get });
+  } catch (error) {
+    if (!(error instanceof UpdaterError)) throw error;
+
+    return { state: 'unreadable', current, latest: null, reason: error.message };
+  }
+}
+
+/**
  * Whether this build is the zip rather than an installed one.
  *
  * An NSIS install always carries the uninstaller beside the executable; an unpacked zip does
@@ -140,4 +170,36 @@ export async function checkForUpdate({ current, portable = false, feed = FEED, g
  */
 export function isPortable(exeDir, exists = existsSync) {
   return !exists(join(exeDir, 'Uninstall Skipparr.exe'));
+}
+
+/**
+ * The feed, asked at most once, with the answer kept for whoever paints it.
+ *
+ * A window repaints its panel on its own tick, and the question "is there a newer release" is
+ * answered once per launch: it cannot change inside one run, so it is not worth a request every
+ * few seconds. `answer()` is what a synchronous painter reads - `null` until the one read has
+ * returned, which is the truth that nothing has been read yet - and `ask()` starts it and hands
+ * back the same promise to every later caller, so two ticks arriving together ask once.
+ *
+ * The read is an argument, so the suite drives this with no feed and no window.
+ */
+export function readOnce({ current, portable = false, read = readUpdate } = {}) {
+  let answer = null;
+  let pending = null;
+
+  return {
+    answer: () => answer,
+
+    ask() {
+      if (pending === null) {
+        pending = read({ current, portable }).then((settled) => {
+          answer = settled;
+
+          return settled;
+        });
+      }
+
+      return pending;
+    },
+  };
 }

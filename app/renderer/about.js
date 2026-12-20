@@ -4,10 +4,10 @@ import { UNKNOWN, escapeText } from './status.js';
  * The About panel: Skipparr's own version, what the feed said about a newer one, and the bytes
  * this build's processes were measured to occupy.
  *
- * Pure, like the status bar - it returns markup and the page owns the DOM. Three answers and no
- * fourth: `available` names the version, `current` says the feed agrees, and `cannot` says why
- * a portable build cannot replace itself. None of them renders a control, because a button that
- * cannot finish is worse than a sentence that says so.
+ * Pure, like the status bar - it returns markup and the page owns the DOM. Four answers and no fifth:
+ * `available` names the version, `current` says the feed agrees, `cannot` says why a portable build
+ * cannot replace itself, and `unreadable` says what the feed's read failed with. None of them renders
+ * a control, because a button that cannot finish is worse than a sentence that says so.
  *
  * The memory figure is the one number here, and it is measured rather than estimated: the main
  * process sums what Electron reported about its own processes (`app/memory.mjs`) and hands the
@@ -59,6 +59,9 @@ function answerFor(update) {
   }
   if (state === 'cannot') {
     return { state, label: 'this build cannot update itself', note: escapeText(update.reason ?? '') };
+  }
+  if (state === 'unreadable') {
+    return { state, label: 'the update feed could not be read', note: escapeText(update.reason ?? '') };
   }
 
   // Nothing was read yet, or an answer this panel has not been taught: say so, do not guess.
