@@ -1,19 +1,33 @@
 /**
- * Our own page's one bridge: the strip asks the window to present a tab, and that is all.
+ * Our own page's one bridge: the strip asks the window to present a tab, and the bar hears the
+ * reports the window read. That is all.
  *
  * This file is CommonJS on purpose. The page it belongs to is given `sandbox: true` like every
  * other view, and Electron runs a sandboxed preload as plain script: `require` there can load
- * the `electron` module and nothing else, and an `import` is refused. So the one channel name
- * is spelled here as well as in `app/chrome.mjs`, and `test/chrome.test.js` reads both so the
+ * the `electron` module and nothing else, and an `import` is refused. So the two channel names
+ * are spelled here as well as in `app/chrome.mjs`, and `test/chrome.test.js` reads both so the
  * two cannot drift.
  *
- * No service view is given this preload, and the bridge carries one function rather than a
- * channel of them: a page that can only ask which tab to show cannot read a file, spawn a
- * process or reach a service's API.
+ * No service view is given this preload, and the bridge carries one request and one subscription
+ * rather than a channel of them: a page that can ask which tab to show and hear what the three
+ * services reported cannot read a file, spawn a process or reach a service's API on its own.
  */
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('skipparr', {
   /** Ask the window to present the tab `id`; the strip's buttons carry those ids. */
   activate: (id) => ipcRenderer.send('skipparr:activate', id),
+
+  /**
+   * Hear the bar's reports: one message per read of the three services.
+   *
+   * The channel is fixed here rather than taken from the page, so a page can hear what the window
+   * chose to say and cannot subscribe to anything else. A handler that is not a function is
+   * ignored instead of becoming a `TypeError` inside Electron's own dispatch.
+   */
+  onStatus: (handler) => {
+    if (typeof handler !== 'function') return;
+
+    ipcRenderer.on('skipparr:status', (_event, reports) => handler(reports));
+  },
 });

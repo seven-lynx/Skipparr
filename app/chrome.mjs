@@ -2,7 +2,8 @@ import { TABS } from './tabs.mjs';
 
 /**
  * Our own chrome: the strip across the top, the bar along the bottom, the rectangle a service
- * view may fill between them, and the one activation the page is allowed to ask for.
+ * view may fill between them, the one activation the page is allowed to ask for, and the channel
+ * the bar's reports arrive on.
  *
  * The page under `app/renderer/` paints the strip and the bar itself. What it cannot do is
  * decide what the window shows, so a button's click travels through the preload bridge to this
@@ -26,6 +27,15 @@ export const BAR_HEIGHT = 28;
 
 /** The one channel our page may send on: a tab id, and nothing else. */
 export const ACTIVATE_CHANNEL = 'skipparr:activate';
+
+/**
+ * The channel the bar's reports arrive on: the window speaks, our own page listens.
+ *
+ * The page cannot read a service - it has no key and no socket - so the reports are read in the
+ * main process and pushed here. One channel for the bar, spelled in `app/preload.cjs` as well,
+ * and `test/chrome.test.js` reads both so the two cannot drift.
+ */
+export const STATUS_CHANNEL = 'skipparr:status';
 
 /** The one name the preload exposes to our page, and no service view is given it. */
 export const BRIDGE_NAME = 'skipparr';

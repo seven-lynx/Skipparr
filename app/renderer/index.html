@@ -102,6 +102,11 @@
     // Before the first poll answers, every slot is the truth about that: three unknowns.
     window.renderStatus({});
 
+    // The window reads the three services and pushes the reports; this page formats them and
+    // decides nothing. A document opened outside the window has no bridge, so it keeps the three
+    // unknowns and asks nothing.
+    globalThis.skipparr?.onStatus?.((reports) => window.renderStatus(reports));
+
     /** The pressed button is the user's own statement; which view it presents is the window's. */
     const press = (id) => {
       for (const button of strip.querySelectorAll('button[data-tab]')) {

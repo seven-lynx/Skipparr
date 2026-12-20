@@ -76,8 +76,8 @@ we would have to keep in step with their schema.
   strip shows. Pure, with the view constructor passed in.
 - `app/chrome.mjs`: the strip's buttons, the two heights and the rectangle a service view may
   fill, and the one activation that presents a view - or hides them all for our own page.
-- `app/preload.cjs`: our own page's one bridge, `activate(id)` and nothing else. Sandboxed, so
-  CommonJS, and no service view is given it.
+- `app/preload.cjs`: our own page's one bridge - `activate(id)`, and the reports the bar hears.
+  Sandboxed, so CommonJS, and no service view is given it.
 - `app/policy.mjs`: the loopback allowlist, the scheme our own page is served over and the
   `webPreferences` every view gets, as data, so a test reads them instead of a review trusting
   them.
@@ -96,6 +96,8 @@ we would have to keep in step with their schema.
   as arguments.
 - `app/services/status.mjs`: the loopback HTTP calls - ping and system status - and the one
   JSON error shape every caller sees.
+- `app/services/poll.mjs`: one read per prepared service, answering the bar's shape - the version
+  and health it reported, or `null` for a service that did not answer.
 - `app/services/wiring.mjs`: the HTTP calls that provision Prowlarr apps, root folders, a
   quality profile and the download client.
 - `app/renderer/`: our own chrome only - tab strip, status bar, wizard, settings. Plain

@@ -7,6 +7,7 @@ import {
   BRIDGE_NAME,
   CHROME_TAB,
   ChromeError,
+  STATUS_CHANNEL,
   STRIP_HEIGHT,
   chromeBounds,
   createChrome,
@@ -137,15 +138,26 @@ test("the page paints a strip whose heights and ids are the model's", () => {
   assert.match(PAGE, /globalThis\.skipparr\?\.activate\(/, 'a click asks the window rather than deciding');
 });
 
-test("the preload exposes one bridge and sends one activation, on the model's names", () => {
+test("the page hears the bar's reports over the one bridge rather than asking a service itself", () => {
+  assert.match(PAGE, /skipparr\?\.onStatus\?\.\(/, 'it subscribes to the reads the window makes');
+  assert.match(PAGE, /window\.renderStatus\(reports\)/, 'and paints them with the one function the bar has');
+
+  // The page has no key and no socket: every version it shows was read in the main process.
+  assert.doesNotMatch(PAGE, /fetch\(|XMLHttpRequest/, 'no service is reached from the page');
+});
+
+test("the preload exposes one bridge, one request and one subscription, on the model's names", () => {
   assert.match(PRELOAD, new RegExp(`exposeInMainWorld\\('${BRIDGE_NAME}'`), 'the page finds one name');
   assert.match(PRELOAD, new RegExp(`send\\('${ACTIVATE_CHANNEL}'`), 'on the channel the main process listens to');
+  assert.match(PRELOAD, new RegExp(`on\\('${STATUS_CHANNEL}'`), "on the channel the bar's reports arrive on");
   assert.match(PRELOAD, /require\('electron'\)/, 'a sandboxed preload loads the electron module');
 
+  // The page asks with one verb and cannot reach anything else; the one channel it hears is the
+  // bar's, named in the bridge rather than chosen by the page.
   assert.doesNotMatch(
     PRELOAD,
-    /ipcRenderer\.(?:invoke|sendSync|on|once|postMessage)/,
-    'one verb, not a channel of them',
+    /ipcRenderer\.(?:invoke|sendSync|postMessage)/,
+    'one request verb, and no second way to ask',
   );
   assert.doesNotMatch(PRELOAD, /require\('node:/, 'no built-in reaches the page');
 });

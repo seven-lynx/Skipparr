@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
-import { ACTIVATE_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
+import { ACTIVATE_CHANNEL, STATUS_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
@@ -20,6 +20,7 @@ import {
   chromeFile,
   isChromeUrl,
 } from './policy.mjs';
+import { pollServices } from './services/poll.mjs';
 import { createTabHost } from './tabs.mjs';
 
 /**
@@ -86,8 +87,26 @@ const running = [];
 /** The quit path's one stop: whatever a launch registered, stopped together. */
 const stopRunning = () => Promise.all(running.map((service) => service.stop()));
 
+/**
+ * How often the bar is repainted from the three services, in milliseconds.
+ *
+ * Five seconds is a bar that notices a crashed service while a person is looking at it, and a
+ * poll that costs three loopback calls nobody would notice. It is not a health check: the
+ * supervisor is what decides a service is up, and this only says what the service last told us.
+ */
+const POLL_MS = 5_000;
+
+/** The bar's poll, held so the quit path can end it rather than leaving it ticking. */
+let pollTimer = null;
+
+/** Ends the poll. Safe before it ever started, which is why the quit path always calls it. */
+const stopPolling = () => {
+  if (pollTimer !== null) clearInterval(pollTimer);
+  pollTimer = null;
+};
+
 /** Stops every service and then quits; installed for the tray and for an OS shutdown alike. */
-const quitPath = createQuitPath({ app, services: [stopRunning] });
+const quitPath = createQuitPath({ app, services: [stopRunning, stopPolling] });
 quitPath.install();
 
 /** Held so a second window is never created, and so `closed` can release the first. */
@@ -270,10 +289,47 @@ async function startServices(window) {
       register: (service) => running.push(service),
     });
 
+    // The bar first, so the three slots read what the services answered even if the tab host
+    // refuses; the tabs are what presents a service, not what makes it readable.
+    startPolling(window, launched.services);
     chrome = attachTabs(window, launched.ports);
   } catch (error) {
     console.error(`boot: ${error.message}`);
   }
+}
+
+/**
+ * One read of the three services, handed to our own page.
+ *
+ * The bar formats and decides nothing, so the reports travel as data: one message per read on the
+ * channel `chrome.mjs` names. A poll does not throw for a service that did not answer - that
+ * service is `null` and paints unknown - so the only thing left to survive here is a window that
+ * is gone by the time the read came back, which is what the guard is for.
+ */
+async function pushStatus(window, services) {
+  const reports = await pollServices({ services });
+
+  if (window.isDestroyed()) return;
+
+  window.webContents.send(STATUS_CHANNEL, reports);
+}
+
+/**
+ * Keeps the bar honest for the life of the window: one read as soon as the launch returned, then
+ * one every `POLL_MS`.
+ *
+ * The first read is not awaited, so a service that is slow to answer does not hold up anything
+ * else this launch does. The interval is held in `pollTimer` and ended by the quit path, because
+ * a timer outliving the window would send into a destroyed page.
+ */
+function startPolling(window, services) {
+  const tick = () => {
+    void pushStatus(window, services).catch((error) => console.error(`poll: ${error.message}`));
+  };
+
+  stopPolling();
+  tick();
+  pollTimer = setInterval(tick, POLL_MS);
 }
 
 if (
