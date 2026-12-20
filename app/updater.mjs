@@ -171,3 +171,35 @@ export async function readUpdate({ current, portable = false, feed = FEED, get =
 export function isPortable(exeDir, exists = existsSync) {
   return !exists(join(exeDir, 'Uninstall Skipparr.exe'));
 }
+
+/**
+ * The feed, asked at most once, with the answer kept for whoever paints it.
+ *
+ * A window repaints its panel on its own tick, and the question "is there a newer release" is
+ * answered once per launch: it cannot change inside one run, so it is not worth a request every
+ * few seconds. `answer()` is what a synchronous painter reads - `null` until the one read has
+ * returned, which is the truth that nothing has been read yet - and `ask()` starts it and hands
+ * back the same promise to every later caller, so two ticks arriving together ask once.
+ *
+ * The read is an argument, so the suite drives this with no feed and no window.
+ */
+export function readOnce({ current, portable = false, read = readUpdate } = {}) {
+  let answer = null;
+  let pending = null;
+
+  return {
+    answer: () => answer,
+
+    ask() {
+      if (pending === null) {
+        pending = read({ current, portable }).then((settled) => {
+          answer = settled;
+
+          return settled;
+        });
+      }
+
+      return pending;
+    },
+  };
+}

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
@@ -25,6 +25,7 @@ import { workingSetBytes } from './memory.mjs';
 import { pollServices } from './services/poll.mjs';
 import { provisionFromPlan, readWiringBack } from './services/wiring.mjs';
 import { createTabHost } from './tabs.mjs';
+import { isPortable, readOnce } from './updater.mjs';
 import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
 
 /**
@@ -123,6 +124,15 @@ const stopPolling = () => {
 /** Stops every service and then quits; installed for the tray and for an OS shutdown alike. */
 const quitPath = createQuitPath({ app, services: [stopRunning, stopPolling] });
 quitPath.install();
+
+/**
+ * The feed this launch asks: one read, kept, and read by the panel on every tick.
+ *
+ * `null` is a launch that has not asked yet. Whether a portable build can replace itself is decided
+ * before anything is read, and `readOnce` is what makes the question one request per launch rather
+ * than one per repaint.
+ */
+let feed = null;
 
 /** Held so a second window is never created, and so `closed` can release the first. */
 let mainWindow = null;
@@ -458,6 +468,41 @@ function showingOurPage() {
 }
 
 /**
+ * What the feed said about a newer release, or the truth that it has not been read yet.
+ *
+ * The first call builds the one reader this launch will ever have and starts its read; the panel is
+ * pushed again the moment the answer arrives rather than on the next tick, because the tick that
+ * arrived before it carried `null` and `null` paints unknown. A build that cannot replace its own
+ * files is decided by `isPortable` over the directory the executable sits in before anything is
+ * asked - in a checkout that directory holds Electron rather than an installer, which is the truth
+ * about a build nobody installed.
+ *
+ * A read that rejects is named on stderr and leaves the panel saying nothing was read, which is the
+ * one thing the page already states honestly.
+ */
+function readFeed(window) {
+  if (feed === null) {
+    let portable = false;
+    try {
+      portable = isPortable(dirname(process.execPath));
+    } catch (error) {
+      console.error(`update: ${error.message}`);
+    }
+
+    feed = readOnce({ current: app.getVersion(), portable });
+
+    void feed
+      .ask()
+      .then(() => {
+        if (!window.isDestroyed()) pushAbout(window);
+      })
+      .catch((error) => console.error(`update: ${error.message}`));
+  }
+
+  return feed.answer();
+}
+
+/**
  * What this build measured about itself, pushed to our own page: the version it is running and
  * the bytes its processes occupy.
  *
@@ -465,6 +510,9 @@ function showingOurPage() {
  * asks Electron for its own metrics nothing at all. A reading Electron could not give is `null`,
  * and the panel says unknown rather than a zero - the summing is `app/memory.mjs`'s, the unit is
  * the page's, and this is only the handover.
+ *
+ * The feed's answer rides the same message: the one read starts here, and every message after it
+ * returns carries what the feed said.
  */
 function pushAbout(window) {
   if (!showingOurPage() || window.isDestroyed()) return;
@@ -476,7 +524,11 @@ function pushAbout(window) {
     console.error(`memory: ${error.message}`);
   }
 
-  window.webContents.send(ABOUT_CHANNEL, { version: app.getVersion(), memory });
+  window.webContents.send(ABOUT_CHANNEL, {
+    version: app.getVersion(),
+    memory,
+    update: readFeed(window),
+  });
 }
 
 /**
