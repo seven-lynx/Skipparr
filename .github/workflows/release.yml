@@ -60,3 +60,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - name: verify, package, selftest, pin, bump, publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release.mjs --publish

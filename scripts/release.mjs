@@ -1,0 +1,340 @@
+import { spawn as spawnProcess } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { installAll } from './fetch.mjs';
+import { assemble, buildArtifacts, electronBuilder } from './package.mjs';
+import { report, runSelftest } from './selftest.mjs';
+import { PinError, SERVICES, feedClient, readPin, validatePin, watchFeeds } from './upstream.mjs';
+
+/**
+ * The release pipeline's one order, and the refusals that keep a tag honest.
+ *
+ * A release is five stages that must not be reordered: download and verify the three pinned
+ * archives, assemble the tree, run the gate on it, build both artefacts, write the pin - and
+ * then, and only then, commit the pin with the version bump and publish the release at that
+ * commit. A stage that refuses puts the pin and the shell version back exactly as they were, so a
+ * red gate leaves a repository that still pins what it shipped rather than one that claims a
+ * version it never published.
+ *
+ * The one deliberate wrinkle is that the version is written before the tree instead of after the
+ * gate. The tree's own `package.json` and both artefact names carry the version, so a tree
+ * assembled under the old number would produce `Skipparr-0.0.0-win-x64.exe` for a `0.0.1`
+ * release - a name that disagrees with the tag. It is written early and restored on every
+ * refusal, which is what "untouched" has to mean.
+ *
+ * Every stage is a parameter. The suite hands in fakes and never downloads, builds, commits or
+ * publishes; the CLI binds the real ones, and the credential a publish needs lives in the
+ * workflow's environment rather than in anything this repository tracks.
+ */
+
+/** Named after the stage that refused, the way `PackageError` and `FetchError` are. */
+export class ReleaseError extends Error {
+  constructor(where, problem) {
+    super(`${where} ${problem}`);
+    this.name = 'ReleaseError';
+    this.where = where;
+  }
+}
+
+/** A shell version: three dotted numbers, no pre-release tag to sort wrong. */
+const VERSION = /^\d+\.\d+\.\d+$/;
+
+/** A pin's generated date, which is the day the feeds were read. */
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The next version a patch earns: the pin moved and the product did not.
+ *
+ * A minor is a person's call for a feature of our own, so this function only ever walks the
+ * patch - an automated bump that could take a minor would be the pipeline deciding what a
+ * version means.
+ */
+export function bumpVersion(version) {
+  if (typeof version !== 'string' || !VERSION.test(version)) {
+    throw new ReleaseError('version', `is not three dotted numbers (${version})`);
+  }
+
+  const [major, minor, patch] = version.split('.').map(Number);
+  return `${major}.${minor}.${patch + 1}`;
+}
+
+/** The day a run generated a pin, from the clock it was handed, as `YYYY-MM-DD`. */
+export function dayOf(date) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+    throw new ReleaseError('clock', `answered something that is not a date (${date})`);
+  }
+
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * The pin the compared feeds prove: the current pin with each moved service replaced by the
+ * release the feed carried, stamped with the day the feeds were read.
+ *
+ * Handed to `validatePin` at the end, so a pin this run wrote cannot be one the next run refuses.
+ * Nothing moved is a refusal rather than a republish: a release that names the three versions
+ * already on the feed is a release nobody needed and a tag that says nothing.
+ */
+export function writtenPin(pin, moved, { generated }) {
+  if (!Array.isArray(moved) || moved.length === 0) {
+    throw new ReleaseError('pin', 'would be written with nothing moved, so a release would republish the three versions already published');
+  }
+  if (typeof generated !== 'string' || !DAY.test(generated)) {
+    throw new ReleaseError('generated', `is not a YYYY-MM-DD date (${generated})`);
+  }
+
+  const apps = { ...pin.apps };
+  for (const entry of moved) {
+    if (!SERVICES.includes(entry?.service)) {
+      throw new ReleaseError('pin', `was handed ${entry?.service}, which is not one of the three services`);
+    }
+    apps[entry.service] = entry.to;
+  }
+
+  return validatePin({ generated, apps });
+}
+
+/**
+ * The run: five stages, one commit, one release, in an order that cannot be shuffled.
+ *
+ * `root` is the checkout. Everything a stage needs is derived from it or handed in, and the two
+ * files this run owns - `upstream.json` and the shell's `package.json` - are read first and
+ * restored on any refusal before the commit, so a failed gate is a repository in exactly the
+ * state it was found in. A refusal after the commit is a different thing and is not pretended
+ * otherwise: the pin is written, the release is missing, and the run says so.
+ */
+export async function runRelease({
+  root,
+  pin,
+  moved,
+  clock = () => new Date(),
+  get = fetch,
+  install = installAll,
+  assembleTree = assemble,
+  gate = runSelftest,
+  build = buildArtifacts,
+  commit,
+  publish,
+  log = () => {},
+}) {
+  if (typeof commit !== 'function') {
+    throw new ReleaseError('commit', 'was given nothing to commit with, so the tag would point at a tree the remote has not got');
+  }
+  if (typeof publish !== 'function') {
+    throw new ReleaseError('publish', 'was given nothing to publish with, so the run would stop after committing');
+  }
+
+  const pinFile = join(root, 'upstream.json');
+  const shellFile = join(root, 'package.json');
+  const pinBefore = readFileSync(pinFile);
+  const shellBefore = readFileSync(shellFile);
+
+  const shell = JSON.parse(shellBefore.toString('utf8'));
+  const version = bumpVersion(shell.version);
+  const nextPin = writtenPin(pin, moved, { generated: dayOf(clock()) });
+  const named = SERVICES.map((service) => `${service} ${nextPin.apps[service].version}`).join(', ');
+
+  log(`${moved.length} feed(s) moved: ${named}`);
+  log(`version ${shell.version} -> ${version}`);
+
+  const vendor = join(root, 'vendor');
+  const buildDir = join(root, 'build');
+  const data = mkdtempSync(join(tmpdir(), 'skipparr-release-'));
+
+  let artifacts;
+
+  try {
+    // Written before the tree because the tree and both artefact names carry it. A stage below
+    // that refuses restores these bytes, so this is not a bump until the gate has agreed.
+    writeFileSync(shellFile, `${JSON.stringify({ ...shell, version }, null, 2)}\n`, 'utf8');
+
+    log(`fetching ${SERVICES.length} pinned archives into ${vendor}`);
+    await install(nextPin, { root: vendor, get, log });
+
+    const { tree, manifest } = await assembleTree(nextPin, { root, build: buildDir });
+    log(`assembled ${tree}`);
+
+    const gated = await gate({ tree, data });
+    for (const line of report(gated.rows)) log(line);
+    if (!gated.ok) {
+      const failed = gated.rows.filter((row) => !row.ok).map((row) => row.service);
+      throw new ReleaseError('selftest', `failed for ${failed.join(', ')}, so nothing is published`);
+    }
+    log(`selftest ok - ${gated.rows.length} services, versions equal the pin`);
+
+    artifacts = await build(manifest, { tree, out: join(buildDir, 'artifacts') });
+    log(`built ${artifacts.installer}`);
+    log(`built ${artifacts.portable}`);
+
+    writeFileSync(pinFile, `${JSON.stringify(nextPin, null, 2)}\n`, 'utf8');
+    log(`pinned ${named}, generated ${nextPin.generated}`);
+  } catch (error) {
+    writeFileSync(shellFile, shellBefore);
+    writeFileSync(pinFile, pinBefore);
+    throw error instanceof ReleaseError ? error : new ReleaseError('release', `stopped (${error.message})`);
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+
+  const sha = await commit({
+    files: ['upstream.json', 'package.json'],
+    message: `chore(release): pin ${named} and bump to ${version}`,
+  });
+  log(`committed ${sha}`);
+
+  const published = await publish({
+    tag: `v${version}`,
+    title: `Skipparr ${version}`,
+    target: sha,
+    notes: notesFor(version, nextPin),
+    files: [artifacts.installer, artifacts.portable],
+  });
+  log(`published v${version} at ${sha}`);
+
+  return { version, pin: nextPin, artifacts, sha, published };
+}
+
+/**
+ * The body the release publishes: the three versions this build pins, and the commit each was
+ * cut from. It is the record a person reads on the releases page.
+ */
+function notesFor(version, pin) {
+  const lines = [`Skipparr ${version} bundles three upstreams, unmodified:`, ''];
+
+  for (const service of SERVICES) {
+    const app = pin.apps[service];
+    lines.push(`- ${service} ${app.version} - ${app.repo}, source commit ${app.commit}`);
+  }
+
+  return `${lines.join('\n')}\n`;
+}
+
+/** A child's exit code and its output, kept for the refusal when the code is not zero. */
+function runChild(run, argv) {
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = run(argv[0], argv.slice(1), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    } catch (error) {
+      reject(new ReleaseError(argv[0], `could not be started (${error.message})`));
+      return;
+    }
+
+    let stdout = '';
+    let stderr = '';
+    child.on('error', (error) => reject(new ReleaseError(argv[0], `could not be started (${error.message})`)));
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+/** Run one command, or refuse with the tool's name and its last few lines of stderr. */
+async function runOrRefuse(run, argv) {
+  const { code, stdout, stderr } = await runChild(run, argv);
+  if (code !== 0) {
+    const tail = stderr.trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' | ');
+    throw new ReleaseError(argv[0], `exited ${code} on \`${argv.slice(1, 4).join(' ')}\`${tail === '' ? '' : ` (${tail})`}`);
+  }
+
+  return stdout;
+}
+
+/**
+ * The commit the pin and the version land as: one commit, staged by path, pushed to the branch
+ * the run is on, and read back as a sha so the tag can name it rather than whatever the remote
+ * happens to head at tag time.
+ */
+export function gitCommit({ run = spawnProcess } = {}) {
+  return async ({ files, message }) => {
+    await runOrRefuse(run, ['git', 'add', '--', ...files]);
+    await runOrRefuse(run, ['git', 'commit', '-m', message]);
+    const sha = (await runOrRefuse(run, ['git', 'rev-parse', 'HEAD'])).trim();
+    await runOrRefuse(run, ['git', 'push']);
+
+    return sha;
+  };
+}
+
+/**
+ * The one call that makes a release public: `gh release create` at the commit this run made,
+ * with the notes and both artefacts.
+ *
+ * Spawned rather than imported, the way the builder is, because it is a tool with its own
+ * process and its own credential: `GH_TOKEN` arrives in the workflow's environment and this
+ * repository never holds one. `--target` is the sha and not the default branch, so a merge that
+ * lands between the commit and the tag cannot be the thing a release names.
+ */
+export function ghRelease({ run = spawnProcess } = {}) {
+  return async ({ tag, title, target, notes, files }) => {
+    const scratch = mkdtempSync(join(tmpdir(), 'skipparr-notes-'));
+    try {
+      const body = join(scratch, 'notes.md');
+      writeFileSync(body, notes, 'utf8');
+
+      const out = await runOrRefuse(run, [
+        'gh',
+        'release',
+        'create',
+        tag,
+        '--title',
+        title,
+        '--target',
+        target,
+        '--notes-file',
+        body,
+        ...files,
+      ]);
+
+      return out.trim();
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  };
+}
+
+/** The CLI: `node scripts/release.mjs --publish`, which is what the release job runs. */
+async function main(argv) {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+
+  if (!argv.includes('--publish')) {
+    console.error('usage: node scripts/release.mjs --publish');
+    process.exitCode = 2;
+    return;
+  }
+
+  try {
+    const pin = readPin(join(root, 'upstream.json'));
+    const { moved } = await watchFeeds(pin, { get: feedClient(), log: (line) => console.log(line) });
+
+    if (moved.length === 0) {
+      console.log('nothing moved, so nothing is published');
+      return;
+    }
+
+    await runRelease({
+      root,
+      pin,
+      moved,
+      build: (manifest, options) => buildArtifacts(manifest, { ...options, builder: electronBuilder({ root }) }),
+      commit: gitCommit(),
+      publish: ghRelease(),
+      log: (line) => console.log(line),
+    });
+  } catch (error) {
+    if (!(error instanceof ReleaseError) && !(error instanceof PinError)) throw error;
+    console.error(`refused: ${error.message}`);
+    process.exitCode = 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main(process.argv.slice(2));
+}

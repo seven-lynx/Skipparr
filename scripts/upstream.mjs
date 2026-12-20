@@ -314,7 +314,7 @@ export async function watchFeeds(pin, { get, log = () => {} }) {
  * workflow has one. The token is read here and nowhere else - the stages never see it, so no log
  * can print it and no test can carry one into a commit.
  */
-function feedClient() {
+export function feedClient() {
   const token = process.env.GITHUB_TOKEN;
   const headers = { accept: 'application/vnd.github+json', 'user-agent': 'skipparr' };
   if (typeof token === 'string' && token.trim() !== '') headers.authorization = `Bearer ${token.trim()}`;
