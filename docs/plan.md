@@ -103,8 +103,8 @@ we would have to keep in step with their schema.
   and health it reported, or `null` for a service that did not answer.
 - `app/services/wiring.mjs`: the HTTP calls that provision Prowlarr apps, root folders, a
   quality profile and the download client.
-- `app/renderer/`: our own chrome only - tab strip, status bar, About page, log drawer, wizard,
-  settings. Plain HTML, CSS and JavaScript, no framework.
+- `app/renderer/`: our own chrome only - tab strip, status bar, About page, log drawer, wizard.
+  Plain HTML, CSS and JavaScript, no framework.
 - `scripts/`: the pipeline - `upstream.mjs`, `fetch.mjs`, `runtime.mjs`, `package.mjs`,
   `release.mjs`, `selftest.mjs`. Node, no dependencies.
 - `vendor/`: extracted upstream binaries. Gitignored, rebuilt from the pin, never
@@ -346,8 +346,9 @@ Each of these is a question with a rule and a place the answer lands, not a worr
   not a port. *Lands in:* nothing; this one is accepted.
 - **Electron is a Chromium with CVEs.** *Cost:* a pinned Electron is a pinned browser.
   *Rule:* Electron is bumped on a monthly cadence whether or not an upstream moved, and a
-  published remote-code-execution CVE is a release of its own. *Lands in:* the Electron
-  pin step and the release workflow.
+  published remote-code-execution CVE is a release of its own. *Lands in:* `scripts/deps.mjs`,
+  which reads Electron's own latest release against the pin, and `.github/workflows/electron.yml`,
+  the monthly run that turns a pin older than that feed into a red build - Phase 13.
 - **The log tail renders what the services print.** *Cost:* a service may print an API key,
   a password or an indexer URL, and the tail would put it in the window. *Rule:* keys and
   password fields are redacted before display, and the tail reads a file rather than
@@ -551,3 +552,21 @@ Out of scope: buying the certificate the register still holds open, delta update
 portable zip, and any installer run from our chrome. The publish is the owner's dispatch - this phase ends
 at a green gate and the one command a person runs.
 
+### Phase 13: The browser that never aged
+
+The register says the Electron pin is bumped on a monthly cadence whether or not an upstream moved, and
+names the release workflow as where that lands. It does not:
+`.github/workflows/release.yml` has two jobs, `watch` and `release`, and both read the three service
+feeds, so a month in which Radarr, Sonarr and Prowlarr all stand still is a month this repository ships
+a pinned Chromium with nothing watching it. `test/electron.test.js` proves the pin is exact and says
+nothing about whether it is current - measured while this phase was carved, Electron's own latest
+release is `v45.8.2` and `package.json` pins `45.8.0`. This phase is the read that answers that
+question and the schedule that asks it when no upstream moved.
+
+- Electron's own latest release is read against the pin, and a pin behind it is a red run naming both
+- A month with no upstream movement still asks the question, on a schedule of its own
+- The plan stops listing a renderer pane the tree has not got, and the register's row names this phase
+
+Out of scope: swapping the Chromium without a person. A bump is a commit that clears the same selftest
+as any other release, and a published remote-code-execution CVE stays a release of its own. This phase
+makes the gap loud; taking the bump is the day's own commit.

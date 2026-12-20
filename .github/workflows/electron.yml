@@ -1,0 +1,30 @@
+name: electron
+
+# The register's rule as a run: Electron is bumped on a monthly cadence whether or not an upstream
+# moved, because a pinned Electron is a pinned Chromium and its CVEs do not wait for Radarr. Nothing
+# here bumps it - a Chromium swap is a commit that clears the selftest like any other release - so the
+# job's whole product is the answer `scripts/deps.mjs` gives: green when `package.json` pins the latest
+# release, red with both versions when it does not. `release.yml` asks the three upstream feeds every
+# six hours and never asks this one, which is why the schedule here is this workflow's own.
+
+on:
+  schedule:
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cadence:
+    name: cadence
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: compare the pinned Electron to its latest release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/deps.mjs --check
