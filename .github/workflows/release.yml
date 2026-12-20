@@ -1,0 +1,62 @@
+name: release
+
+# The promise this workflow keeps: nobody watches the three repositories by hand, and a release
+# happens while nobody is looking. One workflow, two jobs - the watcher on a six-hour schedule and
+# on demand, and the release job gated on the watcher's own exit code. Nothing moved is exit 3, a
+# green run with no commit and no output; anything else that is not 0 fails the watch job, so the
+# release job never starts from a red comparison.
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: watch
+    runs-on: windows-latest
+    outputs:
+      moved: ${{ steps.watch.outputs.moved }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: compare the three release feeds to the pin
+        id: watch
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          code=0
+          node scripts/upstream.mjs --watch || code=$?
+          if [ "$code" = "3" ]; then
+            echo "moved=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$code" != "0" ]; then
+            echo "the watcher exited $code, so nothing is published"
+            exit "$code"
+          fi
+          echo "moved=true" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: release
+    needs: watch
+    if: needs.watch.outputs.moved == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
