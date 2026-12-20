@@ -90,8 +90,8 @@ we would have to keep in step with their schema.
 - `app/lifecycle.mjs`: single instance, tray, start at login, and the quit path that stops
   every child.
 - `app/wizard.mjs`: the first-run state machine, from three answers to a provisioning plan.
-- `app/updater.mjs`: the installed build's check for a newer release, and the restart into
-  it.
+- `app/updater.mjs`: the feed's answer about a newer release - read once per launch, answered rather
+  than thrown, and `cannot` for a build that cannot replace itself.
 - `app/services/layout.mjs`: data directories, port allocation and `config.xml` seeding.
   Takes the app data directory and the port probe as arguments.
 - `app/services/supervisor.mjs`: spawn, health, stop, and restart with backoff, capped at a
@@ -169,6 +169,20 @@ to this document first.
   `app/renderer/` - so the questions arrive over the preload bridge and an answer leaves the same
   way. A refused answer travels back as the refusal and no done fact is written, which keeps every
   check in the one module that can make it.
+- **The install is per-user and asks for no elevation.** `scripts/package.mjs` fixes
+  `perMachine: false` and lets a person choose the folder; the data already lives under
+  `%LOCALAPPDATA%`, so a machine-wide install would buy a UAC prompt and nothing else.
+- **A pinned service is never allowed to move itself.** The seed states `UpdateMechanism=External` and
+  the build rewrites it to `BuiltIn`, so the release selftest holds the line instead: it compares each
+  running version to the pin, and a disagreement fails the build rather than publishing a version this
+  repository did not choose.
+- **A newer release is reported, not installed.** The About panel reads `latest.yml` once per launch
+  and states what it found; our chrome downloads nothing, runs no installer and restarts into nothing.
+  The portable zip cannot replace its files while it runs, and says that instead of offering a button
+  that would fail halfway.
+- **A first run that cannot reach the download client still keeps the answer.** That one provisioning
+  call is skipped and the readback names it outstanding, so a half-built chain is visible on the screen
+  rather than hidden behind a retry nobody asked for.
 
 ## Assumptions the pinned build settles
 
@@ -317,9 +331,6 @@ Each of these is a question with a rule and a place the answer lands, not a worr
   ports, and a fight over a port or a database corrupts one of the two. *Rule:* detect,
   attach where that is safe, otherwise allocate from 17000, and never take a port another
   process answers on. *Lands in:* the port step.
-- **Unsigned installers.** *Cost:* SmartScreen warns on first run, which is the worst
-  moment for a warning. *Rule:* recorded for the first release and signed from the first
-  release that has a certificate. *Lands in:* this section, until a decision moves it.
 - **Memory.** *Cost:* three services plus up to three Chromium views is a real resident
   cost on an 8 GB machine. *Rule:* About reports measured bytes rather than an estimate,
   views are created on first activation, and closing the window can leave the services
@@ -339,17 +350,11 @@ Each of these is a question with a rule and a place the answer lands, not a worr
   whose services cannot start on a machine without that band. *Rule:* a band the runtime
   step cannot account for fails the release job instead of shipping. *Lands in:* the
   release workflow.
-- **Open: per-user or per-machine install.** *Default until decided:* per-user, no UAC,
-  because the data already lives under `%LOCALAPPDATA%`. *Lands in:* the packaging step.
-- **Open: an unreachable download client in the wizard.** *Default until decided:* save
-  what was answered, skip that one provisioning call, and let the wiring screen say which
-  call is outstanding. *Lands in:* the wiring step.
-- **Open: a service that updates itself.** *Cost:* the pinned build rewrites
-  `UpdateMechanism=BuiltIn` whatever `config.xml` seeds, so a pinned Radarr can offer - and
-  through its own installer, install - a version this repository did not pin, which is the
-  one thing the pin exists to prevent. *Default until decided:* seed `External`, and let the
-  release selftest compare the running version to the pin so a self-update fails the gate
-  instead of shipping. *Lands in:* the update step.
+- **Open: code signing for the first release.** *Cost:* SmartScreen warns on first run, which is the
+  worst moment for a warning, and the warning is what a person sees before anything works. *Default
+  until decided:* publish the first release unsigned and say so in its notes, because a certificate is
+  a purchase rather than a step. *Lands in:* this section until a decision moves it, and the first
+  release that carries one.
 
 ## Roadmap
 
@@ -507,4 +512,20 @@ This phase is the questions, the calls they become, and the screen that says wha
 Out of scope: the update row, indexer accounts, any settings screen of our own beyond the wizard's answers,
 and a retry beyond running the wiring again. A half-built chain is reported by the readback, not hidden by a
 retry loop.
+
+### Phase 11: The update that never checked
+
+`app/updater.mjs` answers whether this build is behind the feed, the suite proves every answer it can give,
+and no file in the app imports it: the About panel's Updates row therefore ships painting `unknown` for the
+life of every install, and a person is told nothing about a newer release. This phase is the handover, the
+one read per launch it needs, and the register that still called settled decisions open.
+
+- A feed that cannot be read is an answer with its reason, not a throw the window has to catch
+- The window reads the feed once per launch, decides a portable build before asking, and carries the answer on the panel's own message
+- About states what the feed said - available, current, cannot, or unreadable with its reason - and offers no control
+- The register settles the per-user install, a self-updating service and an unreachable client, each with the line of code that decided it
+
+Out of scope: downloading or running an installer, a restart into a newer release, delta updates, and any
+check while a service tab covers our page. A newer release is reported; replacing this build is the
+installer's job, and the portable zip says it cannot do that at all.
 
