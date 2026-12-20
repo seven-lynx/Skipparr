@@ -106,7 +106,7 @@ test('a restart waits twice as long for each attempt, and stops doubling at the 
 
   await supervisor.start();
 
-  for (const attempt of [1, 2, 3, 4]) {
+  for (const attempt of [2, 3, 4, 5]) {
     children[children.length - 1].emit('exit', 1, null);
     assert.equal(supervisor.status().state, 'crashed', `attempt ${attempt} starts from a crash`);
     await supervisor.restart({ attempt });
