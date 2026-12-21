@@ -1,12 +1,12 @@
 {
-  "generated": "2026-12-11",
+  "generated": "2026-12-21",
   "apps": {
     "radarr": {
       "repo": "Radarr/Radarr",
-      "version": "7.0.3.10918",
-      "asset": "Radarr.master.7.0.3.10918.windows-core-x64.zip",
-      "sha256": "a43f1775e80da6c27fea11cd94d74fcb87a655c60f30878718900b912486b6af",
-      "commit": "af772b051ac27a0615c7f8b7f78622b6dc183be0"
+      "version": "7.1.2.11103",
+      "asset": "Radarr.master.7.1.2.11103.windows-core-x64.zip",
+      "sha256": "38bd658e693880fcae731b393c6e9a9b99d91c419f7fcfc03245abb86f3320be",
+      "commit": "20851c9cdf742c91a2d2d44a025ff0bf5d86273b"
     },
     "sonarr": {
       "repo": "Sonarr/Sonarr",
@@ -17,10 +17,10 @@
     },
     "prowlarr": {
       "repo": "Prowlarr/Prowlarr",
-      "version": "3.1.0.5799",
-      "asset": "Prowlarr.master.3.1.0.5799.windows-core-x64.zip",
-      "sha256": "576ae07fbd8858e3b7504dc0dc083f192dbe1b8f4fb69a1d98ff90d9db712904",
-      "commit": "b0b5774bf3bd594d0fb2dcd151495b5d034920ef"
+      "version": "3.2.1.5871",
+      "asset": "Prowlarr.master.3.2.1.5871.windows-core-x64.zip",
+      "sha256": "4c95884a8786309ebf8205b3519810e29bc3a8d394f2e0f748f5e87d932c71d9",
+      "commit": "51c6aab6474b4c24578b015a620e46743ea5d78b"
     }
   }
 }
