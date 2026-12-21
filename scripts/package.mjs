@@ -46,6 +46,24 @@ export const NOTICES = 'THIRD-PARTY-NOTICES.md';
 /** The directory the parts land in, inside the build directory. */
 export const TREE = 'Skipparr';
 
+/**
+ * The update information this build writes beside its artefacts: the file an installed build reads to
+ * learn whether a newer release exists. `app/updater.mjs` reads exactly this name from the latest
+ * release, so a release without it is a release nobody's copy of Skipparr can update from.
+ */
+export const FEED = 'latest.yml';
+
+/**
+ * The release feed's repository, named once for the builder because nothing else can name it there.
+ *
+ * The tree that gets packed is a directory with no `.git`, so electron-builder has to be told which
+ * repository the feed belongs to: left to infer it, it resolves a provider from `GH_TOKEN` on a runner
+ * and hands the update-info task a null on a machine without one - a crash in the first case and no
+ * feed at all in the second. `--publish never` keeps this from becoming a second publisher; the
+ * release job's `gh release create` is the only one.
+ */
+export const FEED_REPO = { owner: 'seven-lynx', repo: 'skipparr' };
+
 /** Upstream's own file, under whichever suffix that upstream chose: `LICENSE`, `LICENSE.md`. */
 const LICENCE = /^LICENSE(\.[A-Za-z]+)?$/i;
 
@@ -443,6 +461,9 @@ export function builderConfig(manifest, { tree, out, electronDist = null }) {
       extraResources,
       npmRebuild: false,
       ...(typeof electronDist === 'string' && electronDist !== '' ? { electronDist } : {}),
+      // Named rather than inferred, so the update information is written whether or not a token is in
+      // the environment; `--publish never` on the command line is what keeps it from being uploaded.
+      publish: [{ provider: 'github', ...FEED_REPO }],
       win: {
         target: [
           { target: 'nsis', arch: ['x64'] },
@@ -588,12 +609,15 @@ export async function buildArtifacts(manifest, { tree, out, electronDist = null,
   const built = {
     installer: join(out, names.installer),
     portable: join(out, names.portable),
+    feed: join(out, FEED),
     manifest,
   };
 
-  for (const [what, file] of Object.entries({ installer: built.installer, portable: built.portable })) {
-    if (!existsSync(file)) {
-      throw new PackageError(`artefact ${names[what]}`, 'was not produced, so the build made half a release');
+  // The update information is part of the release rather than a by-product: an installed build reads it
+  // from the latest release, so a build that leaves it behind publishes an app nobody can update.
+  for (const [what, file] of Object.entries({ installer: names.installer, portable: names.portable, feed: FEED })) {
+    if (!existsSync(join(out, file))) {
+      throw new PackageError(`artefact ${file}`, `was not produced, so the build made half a release (${what})`);
     }
   }
 

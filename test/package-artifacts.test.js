@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { NOTICES, PackageError, artifactsFor, buildArtifacts, builderConfig, electronBuilder, installedElectron } from '../scripts/package.mjs';
+import { FEED, NOTICES, PackageError, artifactsFor, buildArtifacts, builderConfig, electronBuilder, installedElectron } from '../scripts/package.mjs';
+import { FEED as APP_FEED } from '../app/updater.mjs';
 import { SERVICES } from '../scripts/upstream.mjs';
 
 /**
@@ -66,6 +67,7 @@ function recorder() {
       for (const ext of ['exe', 'zip']) {
         writeFileSync(join(config.directories.output, config.win.artifactName.replace('${ext}', ext)), 'artefact');
       }
+      writeFileSync(join(config.directories.output, FEED), 'version: 0.0.0\n');
     },
   };
 }
@@ -181,6 +183,34 @@ test('a tree that was never assembled is refused, so there is no second assembly
     /manifest\.json is not there/,
   );
   assert.equal(calls.length, 0);
+});
+
+test('artefacts without the feed are a build nobody could update from', async (t) => {
+  const { dir, manifest } = tree(t);
+  const out = scratch(t, 'out');
+  const builder = async ({ config }) => {
+    mkdirSync(config.directories.output, { recursive: true });
+    for (const ext of ['exe', 'zip']) {
+      writeFileSync(join(config.directories.output, config.win.artifactName.replace('${ext}', ext)), 'artefact');
+    }
+  };
+
+  await assert.rejects(
+    buildArtifacts(manifest, { tree: dir, out, builder }),
+    /artefact latest\.yml was not produced, so the build made half a release/,
+  );
+});
+
+test('the feed the builder writes is the feed the app reads', () => {
+  const config = builderConfig(record(), { tree: 'the-tree', out: 'the-out' }).config;
+  const [provider] = config.publish;
+
+  assert.equal(provider.provider, 'github', 'named rather than inferred, so a token is not what decides it');
+  assert.equal(
+    `https://github.com/${provider.owner}/${provider.repo}/releases/latest/download/${FEED}`,
+    APP_FEED,
+    'the builder and app/updater.mjs name one feed, or an installed build reads a release nobody wrote',
+  );
 });
 
 test('a builder that produced only the installer is half a release, and refused', async (t) => {

@@ -260,7 +260,7 @@ export async function runRelease({
     title: `Skipparr ${released}`,
     target: sha,
     notes: releaseNotes({ version: released, pin: nextPin }),
-    files: [artifacts.installer, artifacts.portable],
+    files: [artifacts.installer, artifacts.portable, artifacts.feed],
   });
   log(`published v${released} at ${sha}`);
 
