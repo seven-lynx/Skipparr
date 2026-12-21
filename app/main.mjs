@@ -93,6 +93,9 @@ const TREE = app.isPackaged ? join(process.resourcesPath, 'vendor') : join(app.g
 /** The renderer tree our own page is served from, beside this file. */
 const CHROME_ROOT = fileURLToPath(new URL('./renderer/', import.meta.url));
 
+/** The image the tray is drawn with: a 32x32 ring beside this file, packed with the rest of `app/`. */
+const TRAY_ICON = fileURLToPath(new URL('./assets/tray.png', import.meta.url));
+
 /**
  * The bridge our own page asks through, beside this file.
  *
@@ -377,14 +380,31 @@ async function pushWiring(window, plan) {
 /**
  * The tray: the way back to a hidden window, and the one Quit that stops the services first.
  *
- * The icon is created with the app rather than loaded from the checkout so a fresh clone has
- * no asset to find before the window opens.
+ * The icon is a 32x32 ring shipped under `app/assets/`, which the builder packs because `files`
+ * carries `app/**`. A tray built from an empty image is a blank slot in the notification area, and
+ * the tray is the whole way back to a window that closed to it - so a build that cannot decode the
+ * file says so on stderr and keeps the empty image, because a tray with no picture is still the way
+ * back and a window with no tray at all is a window a person cannot find.
  */
 function createAppTray() {
+  let icon = nativeImage.createEmpty();
+
+  try {
+    const loaded = nativeImage.createFromPath(TRAY_ICON);
+
+    if (loaded.isEmpty()) {
+      console.error(`tray: ${TRAY_ICON} did not decode, so the tray has no icon`);
+    } else {
+      icon = loaded;
+    }
+  } catch (error) {
+    console.error(`tray: ${error.message}`);
+  }
+
   tray = createTray({
     Tray,
     Menu,
-    icon: nativeImage.createEmpty(),
+    icon,
     onShow: () => revealWindow(mainWindow),
     onQuit: () => {
       void quitPath.quit();
