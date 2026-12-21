@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { FetchError } from '../scripts/fetch.mjs';
 import { ReleaseError, bumpVersion, keptPin, namedVersion, runRelease, writtenPin } from '../scripts/release.mjs';
+import { PackageError } from '../scripts/package.mjs';
 import { SERVICES, readPin } from '../scripts/upstream.mjs';
 
 /**
@@ -54,16 +55,16 @@ function moved() {
 
 /**
  * The six stages, recorded in the order they were called, plus the two files a test can compare
- * before and after. `gateOk: false` is a gate that names one service, and `refuse` is the stage
- * that throws instead of answering.
+ * before and after. `gateOk: false` is a gate that names one service, `refuse` is the stage
+ * that throws instead of answering, and `error` is what it throws.
  */
-function harness(t, { gateOk = true, refuse = null, movement = null, version = null, exists = null } = {}) {
+function harness(t, { gateOk = true, refuse = null, movement = null, version = null, exists = null, error = null } = {}) {
   const root = checkout(t);
   const order = [];
   const handed = {};
 
   function failing(where) {
-    if (refuse === where) throw new FetchError('radarr', 'sha256 disagreed with the pin');
+    if (refuse === where) throw error ?? new FetchError('radarr', 'sha256 disagreed with the pin');
   }
 
   const collaborators = {
@@ -200,7 +201,7 @@ test('every stage above the commit puts the bytes back when it refuses', async (
 
     await assert.rejects(h.run(), (error) => {
       assert.ok(error instanceof ReleaseError, `${stage}: refused with ${error?.name}: ${error?.message}`);
-      assert.match(error.message, new RegExp(`^release stopped \\(radarr: sha256 disagreed`));
+      assert.match(error.message, new RegExp(`^${stage} stopped \\(radarr: sha256 disagreed`));
       return true;
     });
 
@@ -208,6 +209,29 @@ test('every stage above the commit puts the bytes back when it refuses', async (
     assert.deepEqual(readFileSync(join(h.root, 'package.json')), shellBefore, `${stage}: the version is unchanged`);
     assert.ok(!h.order.includes('commit'), `${stage}: nothing was committed`);
   }
+});
+
+test('a builder that refused names its own stage and keeps the line it printed', async (t) => {
+  const h = harness(t, {
+    refuse: 'build',
+    error: new PackageError('electron-builder', 'exited 1 (cannot download electron  status=403)'),
+  });
+  const pinBefore = readFileSync(join(h.root, 'upstream.json'));
+  const shellBefore = readFileSync(join(h.root, 'package.json'));
+
+  await assert.rejects(h.run(), (error) => {
+    assert.ok(error instanceof ReleaseError, `refused with ${error?.name}: ${error?.message}`);
+    assert.match(
+      error.message,
+      /^build stopped \(electron-builder exited 1 \(cannot download electron {2}status=403\)\)$/,
+      "the stage and the builder's own line, so the next red run says both",
+    );
+    return true;
+  });
+
+  assert.deepEqual(readFileSync(join(h.root, 'upstream.json')), pinBefore, 'the pin is unchanged');
+  assert.deepEqual(readFileSync(join(h.root, 'package.json')), shellBefore, 'and so is the shell version');
+  assert.ok(!h.order.includes('commit'), 'nothing was committed');
 });
 
 test('a run with no commit or no publish refuses before it writes anything', async () => {

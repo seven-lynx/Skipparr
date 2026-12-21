@@ -152,8 +152,10 @@ export function namedVersion(version, { shell }) {
  * `root` is the checkout. Everything a stage needs is derived from it or handed in, and the two
  * files this run owns - `upstream.json` and the shell's `package.json` - are read first and
  * restored on any refusal before the commit, so a failed gate is a repository in exactly the
- * state it was found in. A refusal after the commit is a different thing and is not pretended
- * otherwise: the pin is written, the release is missing, and the run says so.
+ * state it was found in. A refusal names the stage it came from, because a run that prints
+ * `release stopped` for five different stages tells its reader nothing they can act on. A
+ * refusal after the commit is a different thing and is not pretended otherwise: the pin is
+ * written, the release is missing, and the run says so.
  */
 export async function runRelease({
   root,
@@ -204,18 +206,25 @@ export async function runRelease({
   const data = mkdtempSync(join(tmpdir(), 'skipparr-release-'));
 
   let artifacts;
+  // The stage the run is in, so a refusal names the step that stopped rather than the whole run:
+  // `release stopped (...)` named five stages at once, and the sentence a reader needs is the one
+  // word in front of it.
+  let stage = 'release';
 
   try {
     // Written before the tree because the tree and both artefact names carry it. A stage below
     // that refuses restores these bytes, so this is not a bump until the gate has agreed.
     writeFileSync(shellFile, `${JSON.stringify({ ...shell, version: released }, null, 2)}\n`, 'utf8');
 
+    stage = 'install';
     log(`fetching ${SERVICES.length} pinned archives into ${vendor}`);
     await install(nextPin, { root: vendor, get, log });
 
+    stage = 'assemble';
     const { tree, manifest } = await assembleTree(nextPin, { root, build: buildDir });
     log(`assembled ${tree}`);
 
+    stage = 'selftest';
     const gated = await gate({ tree, data });
     for (const line of report(gated.rows)) log(line);
     if (!gated.ok) {
@@ -224,16 +233,18 @@ export async function runRelease({
     }
     log(`selftest ok - ${gated.rows.length} services, versions equal the pin`);
 
+    stage = 'build';
     artifacts = await build(manifest, { tree, out: join(buildDir, 'artifacts') });
     log(`built ${artifacts.installer}`);
     log(`built ${artifacts.portable}`);
 
+    stage = 'pin';
     writeFileSync(pinFile, `${JSON.stringify(nextPin, null, 2)}\n`, 'utf8');
     log(`pinned ${named}, generated ${nextPin.generated}`);
   } catch (error) {
     writeFileSync(shellFile, shellBefore);
     writeFileSync(pinFile, pinBefore);
-    throw error instanceof ReleaseError ? error : new ReleaseError('release', `stopped (${error.message})`);
+    throw error instanceof ReleaseError ? error : new ReleaseError(stage, `stopped (${error.message})`);
   } finally {
     rmSync(data, { recursive: true, force: true });
   }
