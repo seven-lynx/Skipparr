@@ -171,9 +171,26 @@ export function endpointOf(badge) {
   return { schemaVersion: 1, label: badge.label, message: badge.message, color: badge.color };
 }
 
+/**
+ * The state to name for a platform: the one `rundown`'s writer published in `states`, or a
+ * hand-written entry's own `state`.
+ *
+ * The two exist because the file has two authors. `rundown badge update` owns the fold and writes
+ * `states`; a repository that has not run it writes `state` by hand. Reading only the second is why
+ * `docs/badges/cli.svg` kept saying `live` after the fold had published `building`, and a `badges` run
+ * on every push reported the image stale while the renderer and the entry disagreed about which field
+ * was the truth.
+ */
+export function stateFor(data, platform) {
+  const states = data?.states;
+  if (states !== null && typeof states === 'object' && Object.hasOwn(states, platform?.id)) {
+    return states[platform.id];
+  }
+  return platform?.state;
+}
+
 /** One platform's badge, from its entry: the two halves are copied, never derived. */
-export function platformBadge(platform) {
-  const state = platform?.state;
+export function platformBadge(platform, state = platform?.state) {
   if (colorOf(state) === '') {
     throw new TypeError(`${JSON.stringify(platform?.id)}: not one of the seven states: ${JSON.stringify(state)}`);
   }
@@ -213,7 +230,7 @@ export function badgesOf(data) {
     }
     if (seen.has(id)) throw new TypeError(`two platforms share the id ${JSON.stringify(id)}`);
     seen.add(id);
-    wanted.push({ id, file: `docs/badges/${id}.svg`, text: svgOf(platformBadge(platform)) });
+    wanted.push({ id, file: `docs/badges/${id}.svg`, text: svgOf(platformBadge(platform, stateFor(data, platform))) });
   }
   wanted.push({ id: PROGRESS_ID, file: `docs/badges/${PROGRESS_ID}.svg`, text: svgOf(progressBadge(progress)) });
   return wanted;
