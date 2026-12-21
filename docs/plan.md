@@ -87,6 +87,9 @@ we would have to keep in step with their schema.
 - `app/logs.mjs`: the log tail - a ring buffer over a service's own log file, redacted.
 - `app/memory.mjs`: the bytes Electron reports about this build's own processes, summed - what
   About states, and `null` when nothing was measured.
+- `app/selftest.mjs`: the application's own gate - `--selftest` starts the three services from the
+  vendor tree the build carries, reads each one's version and exits 0 only when all three equal the
+  manifest beside that tree.
 - `app/lifecycle.mjs`: single instance, tray, start at login, and the quit path that stops
   every child.
 - `app/wizard.mjs`: the first-run state machine, from three answers to a provisioning plan.

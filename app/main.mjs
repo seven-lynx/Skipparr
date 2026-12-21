@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
@@ -22,6 +23,7 @@ import {
   isChromeUrl,
 } from './policy.mjs';
 import { workingSetBytes } from './memory.mjs';
+import { report, runAppSelftest } from './selftest.mjs';
 import { pollServices } from './services/poll.mjs';
 import { provisionFromPlan, readWiringBack } from './services/wiring.mjs';
 import { createTabHost } from './tabs.mjs';
@@ -62,7 +64,16 @@ import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
  * suite reads the pin and the entry path from `package.json` instead, the launch is proven in
  * `boot.mjs` with its collaborators handed in, and the tab model is proven with a view
  * constructor handed in rather than with `WebContentsView`.
+ *
+ * `--selftest` is the application proving itself: the branch above the single-instance lock and
+ * before the window starts the three services from the vendor tree this build carries, prints one
+ * row per service, and exits 0 only when every version equals the manifest beside that tree. The
+ * release gate spawns this executable with that flag, so what a person downloads is what was
+ * proven, and a gate ran beside an installed Skipparr does not take the lock away from it.
  */
+
+/** The one flag that turns a launch into the gate a release is published from. */
+const SELFTEST = '--selftest';
 
 /**
  * Our own page's scheme, registered before the app is ready because that is the only moment the
@@ -573,7 +584,78 @@ function startPolling(window, services) {
   pollTimer = setInterval(tick, POLL_MS);
 }
 
-if (
+/**
+ * The argument after a flag, or `null` when the flag is not there.
+ *
+ * A flag with nothing after it, or followed by another flag, is `null` rather than the next word:
+ * `--tree --data x` must not name a directory called `--data`. Both flags the gate reads are for a
+ * person proving a build by hand; the release job passes `--selftest` alone.
+ */
+function after(argv, name) {
+  const at = argv.indexOf(name);
+  if (at === -1) return null;
+
+  const value = argv[at + 1];
+
+  return typeof value === 'string' && value !== '' && !value.startsWith('--') ? value : null;
+}
+
+/**
+ * The gate, run by the application itself: the three services from the tree this build carries, one
+ * row each, and the exit code its caller spawns it for.
+ *
+ * The scratch data directory is what lets a gate run on a machine that already has Skipparr on it:
+ * the services are seeded somewhere the gate deletes, so a green run never touches
+ * `%LOCALAPPDATA%` and never adopts an install it was not asked about. `--data` names a directory to
+ * keep, which is how a person reads a refused run's logs afterwards.
+ *
+ * A refusal is `refused: <what>` on stderr and exit 1, exactly as `scripts/selftest.mjs` words it,
+ * because the release job reads one line out of a child's output and both gates must print the same
+ * one. Nothing is written to the state file, so a launch after a gate still asks a first run's
+ * questions if they were never answered.
+ */
+async function selftest(argv) {
+  const named = after(argv, '--tree');
+  // Resolved, because the supervisor spawns each service with its data directory as the working
+  // directory: a relative tree handed to it would be looked for under `%TEMP%`, and every row would
+  // read `ENOENT` for a binary that is exactly where the caller pointed.
+  const tree = named === null ? TREE : resolve(named);
+  const keep = after(argv, '--data');
+  const data = keep ?? mkdtempSync(join(tmpdir(), 'skipparr-app-selftest-'));
+
+  try {
+    const { rows, ok } = await runAppSelftest({ tree, data, log: (line) => console.log(line) });
+
+    for (const line of report(rows)) console.log(line);
+
+    if (!ok) {
+      const failed = rows.filter((row) => !row.ok).map((row) => row.service);
+      console.error(`selftest failed: ${failed.join(', ')}`);
+
+      return 1;
+    }
+
+    console.log(`selftest ok - ${rows.length} services, versions equal the pin`);
+
+    return 0;
+  } catch (error) {
+    console.error(`refused: ${error.message}`);
+
+    return 1;
+  } finally {
+    if (keep === null) rmSync(data, { recursive: true, force: true });
+  }
+}
+
+if (process.argv.includes(SELFTEST)) {
+  // A gate claims no lock, builds no window and creates no tray: it must be runnable beside a
+  // Skipparr a person is using, and it must be the thing that decides a build may ship. The empty
+  // write is the flush - Electron's stdin and stdout are pipes under a spawn, and an exit before
+  // the rows were flushed would hand the caller an empty log and a plausible code.
+  const code = await selftest(process.argv.slice(1));
+  await new Promise((resolve) => process.stdout.write('', resolve));
+  app.exit(code);
+} else if (
   claimSingleInstance({
     app,
     reveal: () => revealWindow(mainWindow),

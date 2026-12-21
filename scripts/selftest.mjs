@@ -5,10 +5,13 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { prepareService } from '../app/services/layout.mjs';
+import { report, rowFor } from '../app/selftest.mjs';
 import { API, ping, systemStatus } from '../app/services/status.mjs';
 import { createSupervisor } from '../app/services/supervisor.mjs';
 import { PackageError, readManifest } from './package.mjs';
 import { SERVICES } from './upstream.mjs';
+
+export { report, rowFor };
 
 /**
  * The gate a build passes before anything is published: three services, from the packaged tree,
@@ -45,21 +48,12 @@ function probePort(port) {
   });
 }
 
-/** One row: what the service reported, what the manifest pinned, and whether the two agree. */
-export function rowFor(service, pinned, { version = null, problem = null } = {}) {
-  return { service, pinned, version, ok: problem === null && version === pinned, problem };
-}
-
-/** The rows as lines, each naming the service and both numbers when they disagree. */
-export function report(rows) {
-  return rows.map((row) => {
-    const answered = row.version === null ? 'no answer' : row.version;
-    const verdict = row.ok ? 'matches the pin' : `does not match the pin's ${row.pinned}`;
-    const why = row.problem === null ? '' : ` (${row.problem})`;
-
-    return `${row.service.padEnd(9)}${answered.padEnd(15)}${verdict}${why}`;
-  });
-}
+/**
+ * One row: what the service reported, what the manifest pinned, and whether the two agree - and
+ * the line it prints. `rowFor` and `report` live in `app/selftest.mjs` because the application's own
+ * gate (`Skipparr.exe --selftest`) reads the same manifest and must word the verdict the same way;
+ * this file re-exports them so a caller of the tree-shaped gate keeps one import.
+ */
 
 /**
  * The three services, started in the pin's order and read back, one row each.
