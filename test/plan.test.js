@@ -51,6 +51,17 @@ test('the Electron row lands in a phase this document has', () => {
   );
 });
 
+test('the roadmap numbers its phases without a gap', () => {
+  const numbers = [...plan().matchAll(/^### Phase (\d+): /gm)].map((match) => Number(match[1]));
+
+  assert.ok(numbers.length > 0, 'the roadmap has phases to number');
+  assert.deepEqual(
+    numbers,
+    numbers.map((_, index) => index + 1),
+    'a phase number skipped is a slice nobody wrote, and the reader who looks for it finds nothing',
+  );
+});
+
 test('the renderer list promises no pane the non-goals refuse', () => {
   const list = /`app\/renderer\/`:[^\n]*\n[^\n]*/.exec(plan());
 
