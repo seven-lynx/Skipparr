@@ -455,10 +455,15 @@ export function builderConfig(manifest, { tree, out, electronDist = null }) {
   };
 }
 
-/** The last lines a child printed, stdout first: electron-builder logs there, errors included. */
+/** The last lines a child printed, stdout first - and a stderr trace's headline, never its frames. */
 function tailOf(stdout, stderr) {
   const lines = (text) => text.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  return [...lines(stdout).slice(-3), ...lines(stderr).slice(-3)].slice(-3).join(' | ');
+  const traced = lines(stderr);
+  // The first line of a stderr trace is the message and the rest is frames: keeping the tail of both
+  // streams read `at executeFinally (...)` three times and dropped the sentence, which is what run
+  // 50704705178 printed before this rule existed.
+  const headline = traced.length === 0 ? [] : [traced[0]];
+  return [...lines(stdout).slice(-3), ...headline].join(' | ');
 }
 
 /** A child's exit code, with what it printed kept for the refusal when it is not zero. */
