@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { NOTICES, PackageError, artifactsFor, buildArtifacts, builderConfig, electronBuilder } from '../scripts/package.mjs';
+import { NOTICES, PackageError, artifactsFor, buildArtifacts, builderConfig, electronBuilder, installedElectron } from '../scripts/package.mjs';
 import { SERVICES } from '../scripts/upstream.mjs';
 
 /**
@@ -77,6 +77,32 @@ test('both artefact names carry the one version the manifest holds', () => {
   assert.equal(names.portable, 'Skipparr-1.2.3-win-x64.zip');
   assert.equal(names.artifactName, 'Skipparr-1.2.3-win-x64.${ext}', 'one pattern, two extensions');
   assert.throws(() => artifactsFor({}), /manifest\.json names no usable version/);
+});
+
+test('the artefact build hands the builder the electron this checkout installed', async (t) => {
+  const { dir, manifest } = tree(t);
+  const { calls, builder } = recorder();
+  const electronDist = join(scratch(t, 'checkout'), 'node_modules', 'electron', 'dist');
+
+  await buildArtifacts(manifest, { tree: dir, out: scratch(t, 'out'), electronDist, builder });
+
+  assert.equal(calls[0].config.electronDist, electronDist, 'the browser npm ci put on disk, not a download');
+  assert.equal(calls[0].config.npmRebuild, false, 'a tree with no dependency is not a tree to install into');
+});
+
+test('a checkout with no electron installed hands the builder no path to one', (t) => {
+  const empty = scratch(t, 'checkout');
+
+  assert.equal(installedElectron(empty), null, 'no dist is a complete answer, not a path that points nowhere');
+  assert.equal(
+    Object.hasOwn(builderConfig(record(), { tree: 'the-tree', out: 'the-out' }).config, 'electronDist'),
+    false,
+    'so the builder is left to its own resolution rather than handed a directory that is not there',
+  );
+
+  const dist = join(empty, 'node_modules', 'electron', 'dist');
+  mkdirSync(dist, { recursive: true });
+  assert.equal(installedElectron(empty), dist);
 });
 
 test("one builder call produces the installer and the zip from the tree's own manifest", async (t) => {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { installAll } from './fetch.mjs';
-import { artifactsFor, assemble, buildArtifacts, electronBuilder } from './package.mjs';
+import { artifactsFor, assemble, buildArtifacts, electronBuilder, installedElectron } from './package.mjs';
 import { report, runSelftest } from './selftest.mjs';
 import { PinError, SERVICES, feedClient, readPin, validatePin, watchFeeds } from './upstream.mjs';
 
@@ -506,7 +506,12 @@ async function main(argv) {
       pin,
       moved,
       version: first,
-      build: (manifest, options) => buildArtifacts(manifest, { ...options, builder: electronBuilder({ root }) }),
+      build: (manifest, options) =>
+        buildArtifacts(manifest, {
+          ...options,
+          electronDist: installedElectron(root),
+          builder: electronBuilder({ root }),
+        }),
       commit: gitCommit(),
       publish: ghRelease(),
       exists: remoteTag(),
