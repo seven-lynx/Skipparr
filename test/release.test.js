@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { FetchError } from '../scripts/fetch.mjs';
-import { ReleaseError, bumpVersion, keptPin, namedVersion, runRelease, writtenPin } from '../scripts/release.mjs';
+import { ReleaseError, bumpVersion, gitCommit, keptPin, namedVersion, runRelease, writtenPin } from '../scripts/release.mjs';
 import { PackageError } from '../scripts/package.mjs';
 import { SERVICES, readPin } from '../scripts/upstream.mjs';
 
@@ -325,3 +326,31 @@ test('a kept pin is the one it was handed, stamped with the day it was released'
   assert.deepEqual(kept.apps, pin().apps, 'no service moves, because nothing did');
   assert.throws(() => keptPin(pin(), { generated: '20-12-2026' }), /generated is not a YYYY-MM-DD date/);
 });
+
+test("the release commit carries this repository's own identity, whatever the machine's git config says", async () => {
+  const calls = [];
+  const run = (program, args) => {
+    calls.push([program, ...args]);
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    setImmediate(() => {
+      child.stdout.emit('data', `${'f'.repeat(40)}\n`);
+      child.emit('close', 0);
+    });
+    return child;
+  };
+
+  const sha = await gitCommit({ run })({ files: ['upstream.json'], message: 'chore(release): pin' });
+
+  assert.equal(sha, 'f'.repeat(40), 'the sha the tag will name is the one the commit printed');
+  const commit = calls.find((argv) => argv.includes('commit'));
+  assert.deepEqual(
+    commit.slice(0, 7),
+    ['git', '-c', 'user.name=seven-lynx', '-c', 'user.email=j.s.coleman00@gmail.com', 'commit', '-m'],
+    "a runner has no identity, so the commit carries this repository's own",
+  );
+  assert.equal(commit[7], 'chore(release): pin', 'and the message is the one the run was handed');
+  assert.deepEqual(calls.at(-1), ['git', 'push'], 'pushed before the tag can name it');
+});
+

@@ -411,14 +411,33 @@ export function remoteTag({ run = spawnProcess } = {}) {
 }
 
 /**
+ * The identity a release commit carries: this repository's own, passed rather than configured.
+ *
+ * A GitHub runner has no git identity at all, so `git commit` there fails with "unable to auto-detect
+ * email address" - which is where run 50709497637 stopped, one stage after both artefacts were built.
+ * The release commit is the record of what this repository published, so it carries the name and the
+ * address every other commit here carries.
+ */
+export const COMMITTER = { name: 'seven-lynx', email: 'j.s.coleman00@gmail.com' };
+
+/**
  * The commit the pin and the version land as: one commit, staged by path, pushed to the branch
  * the run is on, and read back as a sha so the tag can name it rather than whatever the remote
  * happens to head at tag time.
  */
-export function gitCommit({ run = spawnProcess } = {}) {
+export function gitCommit({ run = spawnProcess, who = COMMITTER } = {}) {
   return async ({ files, message }) => {
     await runOrRefuse(run, ['git', 'add', '--', ...files]);
-    await runOrRefuse(run, ['git', 'commit', '-m', message]);
+    await runOrRefuse(run, [
+      'git',
+      '-c',
+      `user.name=${who.name}`,
+      '-c',
+      `user.email=${who.email}`,
+      'commit',
+      '-m',
+      message,
+    ]);
     const sha = (await runOrRefuse(run, ['git', 'rev-parse', 'HEAD'])).trim();
     await runOrRefuse(run, ['git', 'push']);
 
