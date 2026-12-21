@@ -6,19 +6,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { installAll } from './fetch.mjs';
 import { noticesText } from './notices.mjs';
-import { NOTICES, artifactsFor, assemble, buildArtifacts, electronBuilder, installedElectron } from './package.mjs';
+import { NOTICES, UNPACKED, artifactsFor, assemble, buildArtifacts, electronBuilder, installedElectron } from './package.mjs';
 import { report, runSelftest } from './selftest.mjs';
 import { PinError, SERVICES, feedClient, readPin, validatePin, watchFeeds } from './upstream.mjs';
 
 /**
  * The release pipeline's one order, and the refusals that keep a tag honest.
  *
- * A release is five stages that must not be reordered: download and verify the three pinned
- * archives, assemble the tree, run the gate on it, build both artefacts, write the pin - and
- * then, and only then, commit the pin with the version bump and publish the release at that
- * commit. A stage that refuses puts the pin and the shell version back exactly as they were, so a
- * red gate leaves a repository that still pins what it shipped rather than one that claims a
- * version it never published.
+ * A release is six stages that must not be reordered: download and verify the three pinned
+ * archives, assemble the tree, gate the tree, build both artefacts, gate the application the build
+ * produced, and write the pin - and then, and only then, commit the pin with the version bump and
+ * publish the release at that commit. A stage that refuses puts the pin and the shell version back
+ * exactly as they were, so a red gate leaves a repository that still pins what it shipped rather
+ * than one that claims a version it never published.
  *
  * The one deliberate wrinkle is that the version is written before the tree instead of after the
  * gate. The tree's own `package.json` and both artefact names carry the version, so a tree
@@ -169,6 +169,7 @@ export async function runRelease({
   assembleTree = assemble,
   gate = runSelftest,
   build = buildArtifacts,
+  gateBuilt = packagedGate(),
   commit,
   publish,
   exists = null,
@@ -240,6 +241,23 @@ export async function runRelease({
     artifacts = await build(manifest, { tree, out: join(buildDir, 'artifacts') });
     log(`built ${artifacts.installer}`);
     log(`built ${artifacts.portable}`);
+
+    // The application itself, not the folders it was packed from. Its own `--selftest` starts the
+    // three services out of `resources\vendor`, so the resources tree, the asar and the preload are
+    // proven here rather than on a user's machine after publication.
+    stage = 'gate';
+    const gateData = mkdtempSync(join(tmpdir(), 'skipparr-gate-'));
+    log(`starting ${artifacts.exe} --selftest`);
+    try {
+      const proven = await gateBuilt({ exe: artifacts.exe, data: gateData });
+      if (proven.code !== 0) {
+        const said = lastLine(proven);
+        throw new ReleaseError('gate', `${artifacts.exe} exited ${proven.code}${said === '' ? '' : ` (${said})`}`);
+      }
+    } finally {
+      rmSync(gateData, { recursive: true, force: true });
+    }
+    log('gate ok - the packaged application started all three services');
 
     stage = 'pin';
     writeFileSync(pinFile, `${JSON.stringify(nextPin, null, 2)}\n`, 'utf8');
@@ -338,11 +356,11 @@ export function releaseNotes({ version, pin }) {
 /**
  * What a release would do, as lines, with nothing written.
  *
- * The same five stages walked without them: the movement the feeds reported, the three archives
- * it would download, the two artefact names it would build from the bumped version, and the notes
- * it would publish. It is how a person checks the pipeline on a machine that must not publish, so
- * the pin and the shell version are read and neither is written - the only thing this function
- * produces is text.
+ * The same six stages walked without them: the movement the feeds reported, the three archives
+ * it would download, the two artefact names it would build from the bumped version, the executable
+ * it would start with `--selftest`, and the notes it would publish. It is how a person checks the
+ * pipeline on a machine that must not publish, so the pin and the shell version are read and
+ * neither is written - the only thing this function produces is text.
  */
 export function dryRun({ root, pin, moved = [], version = null, clock = () => new Date() }) {
   const shell = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -364,7 +382,15 @@ export function dryRun({ root, pin, moved = [], version = null, clock = () => ne
     lines.push(`  ${service.padEnd(9)}${app.asset}${changed.has(service) ? '  (moved)' : ''}`);
   }
 
-  lines.push('would build:', `  ${built.installer}`, `  ${built.portable}`, 'would publish these notes:', '');
+  lines.push(
+    'would build:',
+    `  ${built.installer}`,
+    `  ${built.portable}`,
+    'would start, before anything is published:',
+    `  ${join(UNPACKED, 'Skipparr.exe')} --selftest`,
+    'would publish these notes:',
+    '',
+  );
   lines.push(releaseNotes({ version: released, pin: nextPin }).trimEnd());
 
   return { version: released, pin: nextPin, artifacts: { installer: built.installer, portable: built.portable }, lines };
@@ -403,6 +429,86 @@ async function runOrRefuse(run, argv) {
   }
 
   return stdout;
+}
+
+/** The last line a child printed that says anything, stderr first because that is where a refusal lands. */
+function lastLine({ stdout = '', stderr = '' } = {}) {
+  const lines = (text) => text.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+
+  return lines(stderr).at(-1) ?? lines(stdout).at(-1) ?? '';
+}
+
+/** How long the packaged gate may take before the run stops waiting for it. */
+export const GATE_TIMEOUT_MS = 15 * 60 * 1000;
+
+/**
+ * The application's own gate: `Skipparr.exe --selftest`, spawned and read.
+ *
+ * The tree stage proves the binaries; this one proves the thing a person downloads, whose
+ * `resources\` carry the vendor tree, the manifest and the asar the tree stage never touched. It is
+ * a child rather than an import because the application is an Electron executable and this file is
+ * Node: the only thing the parent can read is what it prints and the code it exits with.
+ *
+ * Both streams are streamed into `log` as they arrive, so a gate that hangs or dies leaves the
+ * run's console holding the reason rather than a silent ten minutes. The wait is bounded - three
+ * services on a cold runner is minutes, not hours - and a child that outlives the bound is killed and
+ * named, because a gate nobody can stop is worse than a red one. A missing executable is a refusal
+ * before the spawn: the build that produced no application is the failure, not the shell that says so.
+ */
+export function packagedGate({ run = spawnProcess, timeout = GATE_TIMEOUT_MS, log = () => {} } = {}) {
+  return ({ exe, data }) =>
+    new Promise((resolve, reject) => {
+      if (typeof exe !== 'string' || exe === '') {
+        reject(new ReleaseError('gate', 'was given no executable to start, so the build was never proven'));
+        return;
+      }
+      if (!existsSync(exe)) {
+        reject(new ReleaseError('gate', `the build produced no ${exe}, so there is no application to prove`));
+        return;
+      }
+
+      let child;
+      try {
+        child = run(exe, ['--selftest', '--data', data], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      } catch (error) {
+        reject(new ReleaseError('gate', `could not be started (${error.message})`));
+        return;
+      }
+
+      let stdout = '';
+      let stderr = '';
+      let settled = false;
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        child.kill();
+        reject(new ReleaseError('gate', `did not answer within ${Math.round(timeout / 1000)}s, so nothing is published`));
+      }, timeout);
+      if (typeof timer.unref === 'function') timer.unref();
+
+      const keep = (into) => (chunk) => {
+        const text = String(chunk);
+        if (into === 'out') stdout += text;
+        else stderr += text;
+        log(text.trimEnd());
+      };
+
+      child.stdout.on('data', keep('out'));
+      child.stderr.on('data', keep('err'));
+      child.on('error', (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new ReleaseError('gate', `could not be started (${error.message})`));
+      });
+      child.on('close', (code) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ code, stdout, stderr });
+      });
+    });
 }
 
 /**

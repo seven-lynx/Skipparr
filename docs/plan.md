@@ -87,6 +87,9 @@ we would have to keep in step with their schema.
 - `app/logs.mjs`: the log tail - a ring buffer over a service's own log file, redacted.
 - `app/memory.mjs`: the bytes Electron reports about this build's own processes, summed - what
   About states, and `null` when nothing was measured.
+- `app/selftest.mjs`: the application's own gate - `--selftest` starts the three services from the
+  vendor tree the build carries, reads each one's version and exits 0 only when all three equal the
+  manifest beside that tree.
 - `app/lifecycle.mjs`: single instance, tray, start at login, and the quit path that stops
   every child.
 - `app/wizard.mjs`: the first-run state machine, from three answers to a provisioning plan.
@@ -250,16 +253,18 @@ One workflow, two jobs, on a schedule and on demand.
 - The watcher asks each repository for its latest release, compares it to the pin, and
   exits `3` when nothing moved. Nothing moved is a green run with no output and no commit.
 - When something moved, the release job downloads the three assets, verifies each digest,
-  extracts them, reads the runtime band, packages the tree, and then runs the gate.
-- The gate is `--selftest`: the packaged application starts all three services headless,
-  reads each one's version, compares it to the pin, and exits `0` without opening a window.
-  A build whose services do not start is never published, and the gate has been seen to
-  fail before it was trusted.
+  extracts them, reads the runtime band, packages the tree, gates the tree, and builds.
+- The gate is `--selftest`, twice: the tree the assembly step made, whose binaries are started
+  and read back, and then the application the build produced - `build\artifacts\win-unpacked\Skipparr.exe`
+  - which starts the same three services out of its own `resources\` tree, reads each one's
+  version, compares it to the manifest beside that tree, and exits `0` without opening a window.
+  A build whose services do not start is never published, and the gate has been seen to fail
+  before it was trusted.
 - Only then does the job commit the new pin, bump Skipparr's version, and create the
   release at that commit, so a tag never points at a tree that disagrees with its own
-  asset. The order is verify, selftest, commit, bump, tag, publish, and a failure above any
-  of those lines leaves the pin alone. The version is written before the tree rather than
-  after the gate, because the tree's own `package.json` and both artefact names carry it; a
+  asset. The order is verify, selftest, build, gate, commit, bump, tag, publish, and a failure
+  above any of those lines leaves the pin alone. The version is written before the tree rather
+  than after the gate, because the tree's own `package.json` and both artefact names carry it; a
   stage that refuses restores those bytes, which is what leaves the pin and the version
   alone.
 - Release notes name the three versions and the upstream commit behind each, which is also
@@ -594,4 +599,25 @@ Out of scope: a cause this tree has not seen. Keeping the builder's output is wh
 name its own reason, and a refusal that turns out to be the machine rather than the tree becomes a step
 of its own once the run says which it was. Signing stays the open item this document already carries,
 and a version a person names is still the `--first` dispatch, never a walk.
+
+### Phase 15: The application nobody started
+
+Every gate this pipeline has run starts the three binaries out of an assembled folder. The release job's
+`selftest` stage imports `app/services/*` and spawns `vendor/<service>/<Service>.exe` itself, while this
+document has said since Phase 5 that a release's gate is the packaged application's `--selftest` - and
+nothing in `app/` reads an argument at all. `v0.0.1` was published from a green run on that weaker gate,
+so the executable a person downloads has never been started by anything here: the resources vendor
+tree, the asar renderer, the preload and the privileged scheme are first exercised on a user's machine.
+The tray has the same shape of gap, because the way back from a closed window is built from an empty
+image. This phase is the mode the document already names, the gate moved onto the executable the build
+produced, and the icon that makes a hidden window findable.
+
+- The application answers `--selftest`, prints a row per service, and exits 0 only when every version equals its manifest
+- That path opens no window, creates no tray, writes no state and claims no single-instance lock
+- The release starts the executable the builder produced, and a refusal there leaves the pin and the version as found
+- The tray is created from an image this tree ships
+
+Out of scope: installing the artefact and launching the installed copy - proving the unpacked executable
+is what this document calls the gate, and an end-to-end install is a slice of its own. A gate that runs
+on a machine with no desktop session, and any change to what the three services do once they are up.
 

@@ -409,6 +409,25 @@ export function artifactsFor(manifest) {
   return { version, artifactName: `${base}.\${ext}`, installer: `${base}.exe`, portable: `${base}.zip` };
 }
 
+/** The directory the builder unpacks the application into, beside the installer it wraps. */
+export const UNPACKED = 'win-unpacked';
+
+/**
+ * The executable the release gate starts.
+ *
+ * An installer is a wrapper: what runs is the application electron-builder unpacks into
+ * `win-unpacked`, whose `resources\` carry the vendor tree and the manifest the selftest compares
+ * against. This is the one place that path is spelled, so the build that produces it and the gate
+ * that starts it cannot disagree about where it is.
+ */
+export function unpackedExe(out) {
+  if (typeof out !== 'string' || out === '') {
+    throw new PackageError('artefacts', 'were given no output directory to name an executable in');
+  }
+
+  return join(out, UNPACKED, 'Skipparr.exe');
+}
+
 /**
  * The electron this checkout installed, or `null` when it has not run `npm install`.
  *
@@ -610,12 +629,20 @@ export async function buildArtifacts(manifest, { tree, out, electronDist = null,
     installer: join(out, names.installer),
     portable: join(out, names.portable),
     feed: join(out, FEED),
+    exe: unpackedExe(out),
     manifest,
   };
 
   // The update information is part of the release rather than a by-product: an installed build reads it
   // from the latest release, so a build that leaves it behind publishes an app nobody can update.
-  for (const [what, file] of Object.entries({ installer: names.installer, portable: names.portable, feed: FEED })) {
+  // The unpacked executable is the fourth: it is what the release gate starts, so a build without it is
+  // a release that was never proven.
+  for (const [what, file] of Object.entries({
+    installer: names.installer,
+    portable: names.portable,
+    feed: FEED,
+    exe: join(UNPACKED, 'Skipparr.exe'),
+  })) {
     if (!existsSync(join(out, file))) {
       throw new PackageError(`artefact ${file}`, `was not produced, so the build made half a release (${what})`);
     }

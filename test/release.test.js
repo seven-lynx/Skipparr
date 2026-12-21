@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { FetchError } from '../scripts/fetch.mjs';
-import { ReleaseError, bumpVersion, gitCommit, keptPin, namedVersion, runRelease, writtenPin } from '../scripts/release.mjs';
+import { ReleaseError, bumpVersion, gitCommit, keptPin, namedVersion, packagedGate, runRelease, writtenPin } from '../scripts/release.mjs';
 import { PackageError, NOTICES } from '../scripts/package.mjs';
 import { noticesText } from '../scripts/notices.mjs';
 import { SERVICES, readPin } from '../scripts/upstream.mjs';
@@ -60,7 +60,7 @@ function moved() {
  * before and after. `gateOk: false` is a gate that names one service, `refuse` is the stage
  * that throws instead of answering, and `error` is what it throws.
  */
-function harness(t, { gateOk = true, refuse = null, movement = null, version = null, exists = null, error = null } = {}) {
+function harness(t, { gateOk = true, gateBuiltCode = 0, refuse = null, movement = null, version = null, exists = null, error = null } = {}) {
   const root = checkout(t);
   const order = [];
   const handed = {};
@@ -99,7 +99,22 @@ function harness(t, { gateOk = true, refuse = null, movement = null, version = n
       handed.build = { manifest, options };
       failing('build');
       const base = join(options.out, `Skipparr-${manifest.version}-win-x64`);
-      return { installer: `${base}.exe`, portable: `${base}.zip`, feed: join(options.out, 'latest.yml'), manifest };
+      return {
+        installer: `${base}.exe`,
+        portable: `${base}.zip`,
+        feed: join(options.out, 'latest.yml'),
+        exe: join(options.out, 'win-unpacked', 'Skipparr.exe'),
+        manifest,
+      };
+    },
+    gateBuilt: async (options) => {
+      order.push('gate-built');
+      handed.gateBuilt = options;
+      failing('gate-built');
+
+      return gateBuiltCode === 0
+        ? { code: 0, stdout: 'selftest ok - 3 services, versions equal the pin\n', stderr: '' }
+        : { code: gateBuiltCode, stdout: 'sonarr   no answer   does not match\n', stderr: 'selftest failed: sonarr\n' };
     },
     commit: async (options) => {
       order.push('commit');
@@ -128,15 +143,44 @@ function harness(t, { gateOk = true, refuse = null, movement = null, version = n
   return { root, order, handed, run };
 }
 
-test('a green run goes install, assemble, gate, build, commit, publish', async (t) => {
+test('a green run goes install, assemble, gate, build, gate the application, commit, publish', async (t) => {
   const h = harness(t);
 
   const result = await h.run();
 
-  assert.deepEqual(h.order, ['install', 'assemble', 'gate', 'build', 'commit', 'publish']);
+  assert.deepEqual(h.order, ['install', 'assemble', 'gate', 'build', 'gate-built', 'commit', 'publish']);
   assert.equal(result.version, '0.0.1');
   assert.equal(result.sha, 'f'.repeat(40));
   assert.equal(result.pin.apps.sonarr.version, '4.0.20.3015');
+});
+
+test('the gate starts the executable the build produced, on a directory of its own', async (t) => {
+  const h = harness(t);
+
+  await h.run();
+
+  assert.equal(
+    h.handed.gateBuilt.exe,
+    join(h.root, 'build', 'artifacts', 'win-unpacked', 'Skipparr.exe'),
+    'the unpacked application, not the installer that wraps it',
+  );
+  assert.ok(h.handed.gateBuilt.data !== h.handed.build.options.out, 'and a data directory that is not the artefacts');
+});
+
+test('a packaged gate that exits non-zero is refused with its own line, and the pin is put back', async (t) => {
+  const h = harness(t, { gateBuiltCode: 1 });
+  const pinBefore = readFileSync(join(h.root, 'upstream.json'));
+  const shellBefore = readFileSync(join(h.root, 'package.json'));
+
+  await assert.rejects(h.run(), (error) => {
+    assert.ok(error instanceof ReleaseError, `refused with ${error?.name}: ${error?.message}`);
+    assert.match(error.message, /^gate .*Skipparr\.exe exited 1 \(selftest failed: sonarr\)$/);
+    return true;
+  });
+
+  assert.deepEqual(readFileSync(join(h.root, 'upstream.json')), pinBefore, 'the pin is byte for byte the one it started with');
+  assert.deepEqual(readFileSync(join(h.root, 'package.json')), shellBefore, 'and so is the shell version');
+  assert.ok(!h.order.includes('commit'), 'an application that will not start is never published');
 });
 
 test('the version is written before the tree, so both artefact names carry it', async (t) => {
@@ -279,7 +323,7 @@ test('a first release keeps the pin, takes the version it is handed, and publish
 
   assert.deepEqual(
     h.order,
-    ['install', 'assemble', 'gate', 'build', 'commit', 'publish'],
+    ['install', 'assemble', 'gate', 'build', 'gate-built', 'commit', 'publish'],
     'no stage is skipped for lack of a movement',
   );
   assert.equal(result.version, '0.1.0');
@@ -379,4 +423,95 @@ test('a refusal leaves the notices it found, rather than deleting or half-writin
   await assert.rejects(h.run(), (error) => error instanceof ReleaseError);
 
   assert.equal(readFileSync(join(h.root, NOTICES), 'utf8'), 'before\n', 'the file a refusal found is the file it leaves');
+});
+
+/** A child that answers with the given streams and exit code, and records the argv it was spawned with. */
+function spawned({ code = 0, out = '', err = '' } = {}) {
+  const calls = [];
+  const made = [];
+
+  const run = (program, argv) => {
+    calls.push([program, ...argv]);
+
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.killed = false;
+    child.kill = () => {
+      child.killed = true;
+    };
+    made.push(child);
+
+    setImmediate(() => {
+      if (out !== '') child.stdout.emit('data', out);
+      if (err !== '') child.stderr.emit('data', err);
+      if (code !== null) child.emit('close', code);
+    });
+
+    return child;
+  };
+
+  return { calls, made, run };
+}
+
+test('the packaged gate starts the application with --selftest and no data of its own', async (t) => {
+  const exe = join(mkdtempSync(join(tmpdir(), 'skipparr-gate-exe-')), 'Skipparr.exe');
+  writeFileSync(exe, 'x');
+  t.after(() => rmSync(join(exe, '..'), { recursive: true, force: true }));
+
+  const { calls, run } = spawned({ out: 'selftest ok - 3 services, versions equal the pin\n' });
+  const said = [];
+
+  const proven = await packagedGate({ run, log: (line) => said.push(line) })({ exe, data: 'C:\\temp\\data' });
+
+  assert.equal(proven.code, 0);
+  assert.deepEqual(calls, [[exe, '--selftest', '--data', 'C:\\temp\\data']]);
+  assert.deepEqual(said, ['selftest ok - 3 services, versions equal the pin'], 'both streams reach the run log');
+});
+
+test('a gate that exits non-zero keeps the line it printed, whichever stream carried it', async () => {
+  const exe = join(mkdtempSync(join(tmpdir(), 'skipparr-gate-exe-')), 'Skipparr.exe');
+  writeFileSync(exe, 'x');
+
+  const { run } = spawned({ code: 1, out: 'sonarr   no answer\n', err: 'selftest failed: sonarr\n' });
+  const proven = await packagedGate({ run })({ exe, data: 'C:\\temp\\data' });
+
+  assert.equal(proven.code, 1);
+  assert.match(proven.stderr, /selftest failed: sonarr/);
+  assert.match(proven.stdout, /no answer/);
+});
+
+test('a build that produced no executable is refused before anything is spawned', async () => {
+  await assert.rejects(
+    packagedGate({ run: () => assert.fail('nothing may be spawned') })({ exe: join(tmpdir(), 'nope', 'Skipparr.exe') }),
+    /gate the build produced no .*Skipparr\.exe/,
+  );
+});
+
+test('a gate with no executable named is refused rather than spawned', async () => {
+  await assert.rejects(packagedGate({ run: () => assert.fail('nothing may be spawned') })({ exe: '' }), /no executable/);
+});
+
+test('a gate that cannot be started says so, with the spawn reason', async () => {
+  const exe = join(mkdtempSync(join(tmpdir(), 'skipparr-gate-exe-')), 'Skipparr.exe');
+  writeFileSync(exe, 'x');
+
+  await assert.rejects(
+    packagedGate({
+      run: () => {
+        throw new Error('EACCES');
+      },
+    })({ exe, data: 'C:\\temp\\data' }),
+    /gate could not be started \(EACCES\)/,
+  );
+});
+
+test('a gate that never answers is killed and named, rather than waited on forever', async () => {
+  const exe = join(mkdtempSync(join(tmpdir(), 'skipparr-gate-exe-')), 'Skipparr.exe');
+  writeFileSync(exe, 'x');
+
+  const { made, run } = spawned({ code: null });
+
+  await assert.rejects(packagedGate({ run, timeout: 20 })({ exe, data: 'C:\\temp\\data' }), /did not answer within/);
+  assert.equal(made[0].killed, true, 'the child is stopped, not left holding three ports');
 });

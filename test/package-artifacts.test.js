@@ -55,7 +55,7 @@ function tree(t, { manifest = record(), packageVersion = manifest.version } = {}
   return { dir, manifest };
 }
 
-/** A builder that records what it was handed and writes both files the config's names promise. */
+/** A builder that records what it was handed and writes every file the config's names promise. */
 function recorder() {
   const calls = [];
 
@@ -68,6 +68,8 @@ function recorder() {
         writeFileSync(join(config.directories.output, config.win.artifactName.replace('${ext}', ext)), 'artefact');
       }
       writeFileSync(join(config.directories.output, FEED), 'version: 0.0.0\n');
+      mkdirSync(join(config.directories.output, 'win-unpacked'), { recursive: true });
+      writeFileSync(join(config.directories.output, 'win-unpacked', 'Skipparr.exe'), 'application');
     },
   };
 }
@@ -124,7 +126,8 @@ test("one builder call produces the installer and the zip from the tree's own ma
   assert.equal(calls[0].config.win.artifactName, `Skipparr-${manifest.version}-win-x64.\${ext}`);
   assert.equal(built.installer, join(out, `Skipparr-${manifest.version}-win-x64.exe`));
   assert.equal(built.portable, join(out, `Skipparr-${manifest.version}-win-x64.zip`));
-  assert.ok(existsSync(built.installer) && existsSync(built.portable));
+  assert.equal(built.exe, join(out, 'win-unpacked', 'Skipparr.exe'), 'the executable the release gate starts');
+  assert.ok(existsSync(built.installer) && existsSync(built.portable) && existsSync(built.exe));
 });
 
 test('the parts travel beside the shell, so a service binary is never packed into the app', (t) => {
@@ -224,6 +227,23 @@ test('a builder that produced only the installer is half a release, and refused'
   await assert.rejects(
     buildArtifacts(manifest, { tree: dir, out, builder }),
     /artefact Skipparr-0\.0\.0-win-x64\.zip was not produced, so the build made half a release/,
+  );
+});
+
+test('a build with no unpacked application is refused, because nothing could start it', async (t) => {
+  const { dir, manifest } = tree(t);
+  const out = scratch(t, 'out');
+  const builder = async ({ config }) => {
+    mkdirSync(config.directories.output, { recursive: true });
+    for (const ext of ['exe', 'zip']) {
+      writeFileSync(join(config.directories.output, config.win.artifactName.replace('${ext}', ext)), 'artefact');
+    }
+    writeFileSync(join(config.directories.output, FEED), 'version: 0.0.0\n');
+  };
+
+  await assert.rejects(
+    buildArtifacts(manifest, { tree: dir, out, builder }),
+    /artefact win-unpacked.Skipparr\.exe was not produced, so the build made half a release \(exe\)/,
   );
 });
 
