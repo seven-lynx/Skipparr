@@ -595,3 +595,24 @@ name its own reason, and a refusal that turns out to be the machine rather than 
 of its own once the run says which it was. Signing stays the open item this document already carries,
 and a version a person names is still the `--first` dispatch, never a walk.
 
+### Phase 15: The application nobody started
+
+Every gate this pipeline has run starts the three binaries out of an assembled folder. The release job's
+`selftest` stage imports `app/services/*` and spawns `vendor/<service>/<Service>.exe` itself, while this
+document has said since Phase 5 that a release's gate is the packaged application's `--selftest` - and
+nothing in `app/` reads an argument at all. `v0.0.1` was published from a green run on that weaker gate,
+so the executable a person downloads has never been started by anything here: the resources vendor
+tree, the asar renderer, the preload and the privileged scheme are first exercised on a user's machine.
+The tray has the same shape of gap, because the way back from a closed window is built from an empty
+image. This phase is the mode the document already names, the gate moved onto the executable the build
+produced, and the icon that makes a hidden window findable.
+
+- The application answers `--selftest`, prints a row per service, and exits 0 only when every version equals its manifest
+- That path opens no window, creates no tray, writes no state and claims no single-instance lock
+- The release starts the executable the builder produced, and a refusal there leaves the pin and the version as found
+- The tray is created from an image this tree ships
+
+Out of scope: installing the artefact and launching the installed copy - proving the unpacked executable
+is what this document calls the gate, and an end-to-end install is a slice of its own. A gate that runs
+on a machine with no desktop session, and any change to what the three services do once they are up.
+
