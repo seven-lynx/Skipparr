@@ -392,14 +392,34 @@ export function artifactsFor(manifest) {
 }
 
 /**
+ * The electron this checkout installed, or `null` when it has not run `npm install`.
+ *
+ * `npm ci` puts the browser under the checkout's own `node_modules`, and that copy is what a build
+ * should pack: a builder left to fetch its own is a builder that fails when the network does, and
+ * the release run that stopped without a word had fetched a second copy of it. `null` is a
+ * complete answer - a checkout with no dependency installed is `electronBuilder`'s refusal to make,
+ * not a config member that points at nothing.
+ */
+export function installedElectron(root) {
+  if (typeof root !== 'string' || root === '') return null;
+  const dist = join(root, 'node_modules', 'electron', 'dist');
+  return existsSync(dist) ? dist : null;
+}
+
+/**
  * The one electron-builder configuration both artefacts are built from.
  *
  * The shell's own files are the app; the vendor trees, the licences and the notices travel as
  * extra resources, so a service binary is never packed into an asar the supervisor cannot
  * spawn from. The artefact names carry the manifest's version literally, so the names cannot
  * drift from the record even if the tree's `package.json` were edited afterwards.
+ *
+ * Two members are about what the build does not do. `electronDist` is the browser the checkout
+ * already installed, so the builder packs that rather than downloading a second copy; `npmRebuild`
+ * is off because the assembled tree declares no dependency and no native module, and an install
+ * inside such a tree is a stage that can only fail for a reason this repository does not own.
  */
-export function builderConfig(manifest, { tree, out }) {
+export function builderConfig(manifest, { tree, out, electronDist = null }) {
   const { artifactName } = artifactsFor(manifest);
 
   if (!Array.isArray(manifest.parts)) {
@@ -421,6 +441,8 @@ export function builderConfig(manifest, { tree, out }) {
       directories: { output: out },
       files: ['app/**/*', 'package.json'],
       extraResources,
+      npmRebuild: false,
+      ...(typeof electronDist === 'string' && electronDist !== '' ? { electronDist } : {}),
       win: {
         target: [
           { target: 'nsis', arch: ['x64'] },
@@ -433,23 +455,33 @@ export function builderConfig(manifest, { tree, out }) {
   };
 }
 
-/** A child's exit code, with its stderr kept for the refusal when it is not zero. */
+/** The last lines a child printed, stdout first: electron-builder logs there, errors included. */
+function tailOf(stdout, stderr) {
+  const lines = (text) => text.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return [...lines(stdout).slice(-3), ...lines(stderr).slice(-3)].slice(-3).join(' | ');
+}
+
+/** A child's exit code, with what it printed kept for the refusal when it is not zero. */
 function exitCode(spawn, argv) {
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawn(argv[0], argv.slice(1), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+      child = spawn(argv[0], argv.slice(1), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     } catch (error) {
       reject(new PackageError('electron-builder', `could not be started (${error.message})`));
       return;
     }
 
+    let stdout = '';
     let stderr = '';
     child.on('error', (error) => reject(new PackageError('electron-builder', `could not be started (${error.message})`)));
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
     child.stderr.on('data', (chunk) => {
       stderr += chunk;
     });
-    child.on('close', (code) => resolve({ code, stderr }));
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
   });
 }
 
@@ -475,7 +507,7 @@ export function electronBuilder({ root, run = spawnProcess } = {}) {
       const file = join(scratch, 'electron-builder.json');
       writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
 
-      const { code, stderr } = await exitCode(run, [
+      const { code, stdout, stderr } = await exitCode(run, [
         process.execPath,
         cli,
         '--win',
@@ -487,7 +519,9 @@ export function electronBuilder({ root, run = spawnProcess } = {}) {
       ]);
 
       if (code !== 0) {
-        const tail = stderr.trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' | ');
+        // Both streams, because the builder logs on stdout: a refusal that kept only stderr is why the
+        // first red run of the release pipeline read `electron-builder exited 1` with nothing after it.
+        const tail = tailOf(stdout, stderr);
         throw new PackageError('electron-builder', `exited ${code}${tail === '' ? '' : ` (${tail})`}`);
       }
     } finally {
@@ -505,7 +539,7 @@ export function electronBuilder({ root, run = spawnProcess } = {}) {
  * sit beside each other. A builder that exits without producing both is half a release, and
  * that is a refusal too.
  */
-export async function buildArtifacts(manifest, { tree, out, builder = electronBuilder() }) {
+export async function buildArtifacts(manifest, { tree, out, electronDist = null, builder = electronBuilder() }) {
   if (typeof out !== 'string' || out === '') {
     throw new PackageError('artefacts', 'were given no output directory');
   }
@@ -531,7 +565,7 @@ export async function buildArtifacts(manifest, { tree, out, builder = electronBu
 
   const names = artifactsFor(manifest);
   mkdirSync(out, { recursive: true });
-  await builder(builderConfig(manifest, { tree, out }));
+  await builder(builderConfig(manifest, { tree, out, electronDist }));
 
   const built = {
     installer: join(out, names.installer),
@@ -574,7 +608,12 @@ async function main(argv) {
     if (artefacts) {
       const tree = join(build, TREE);
       const manifest = readManifest(tree);
-      const built = await buildArtifacts(manifest, { tree, out, builder: electronBuilder({ root }) });
+      const built = await buildArtifacts(manifest, {
+        tree,
+        out,
+        electronDist: installedElectron(root),
+        builder: electronBuilder({ root }),
+      });
 
       console.log(`built ${built.installer}`);
       console.log(`built ${built.portable}`);

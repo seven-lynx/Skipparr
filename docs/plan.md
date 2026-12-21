@@ -570,3 +570,26 @@ question and the schedule that asks it when no upstream moved.
 Out of scope: swapping the Chromium without a person. A bump is a commit that clears the same selftest
 as any other release, and a published remote-code-execution CVE stays a release of its own. This phase
 makes the gap loud; taking the bump is the day's own commit.
+
+### Phase 14: The build that never said why
+
+The pipeline exists to publish a release hours after an upstream moves, and the first time it got as
+far as the builder it went red without a word. The scheduled run of 2026-12-21 fetched, verified,
+extracted and assembled all three archives, passed the selftest on the tree it had made, and then
+stopped on `refused: release stopped (electron-builder exited 1)` - the builder's own output went into
+a stream `scripts/package.mjs` had set to `ignore`, and the stage that threw was renamed after the run.
+No Skipparr has ever been published, so nothing here has been proved past the point where it failed.
+This phase is the sentence the next red will carry, and the build that stops reaching for what the
+checkout already has.
+
+- A builder that exits non-zero is refused with the line it printed, whichever stream it printed on
+- The run names the stage that refused, and the pin and the version are still put back on a refusal
+- The builder packs the electron the checkout installed and rebuilds nothing, and the suite reads that
+  configuration instead of a review trusting it
+- A movement the watcher reports publishes a release whose notes name the three pinned versions
+
+Out of scope: a cause this tree has not seen. Keeping the builder's output is what makes the next red
+name its own reason, and a refusal that turns out to be the machine rather than the tree becomes a step
+of its own once the run says which it was. Signing stays the open item this document already carries,
+and a version a person names is still the `--first` dispatch, never a walk.
+

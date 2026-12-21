@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { NOTICES, PackageError, artifactsFor, buildArtifacts, builderConfig, electronBuilder } from '../scripts/package.mjs';
+import { NOTICES, PackageError, artifactsFor, buildArtifacts, builderConfig, electronBuilder, installedElectron } from '../scripts/package.mjs';
 import { SERVICES } from '../scripts/upstream.mjs';
 
 /**
@@ -77,6 +77,32 @@ test('both artefact names carry the one version the manifest holds', () => {
   assert.equal(names.portable, 'Skipparr-1.2.3-win-x64.zip');
   assert.equal(names.artifactName, 'Skipparr-1.2.3-win-x64.${ext}', 'one pattern, two extensions');
   assert.throws(() => artifactsFor({}), /manifest\.json names no usable version/);
+});
+
+test('the artefact build hands the builder the electron this checkout installed', async (t) => {
+  const { dir, manifest } = tree(t);
+  const { calls, builder } = recorder();
+  const electronDist = join(scratch(t, 'checkout'), 'node_modules', 'electron', 'dist');
+
+  await buildArtifacts(manifest, { tree: dir, out: scratch(t, 'out'), electronDist, builder });
+
+  assert.equal(calls[0].config.electronDist, electronDist, 'the browser npm ci put on disk, not a download');
+  assert.equal(calls[0].config.npmRebuild, false, 'a tree with no dependency is not a tree to install into');
+});
+
+test('a checkout with no electron installed hands the builder no path to one', (t) => {
+  const empty = scratch(t, 'checkout');
+
+  assert.equal(installedElectron(empty), null, 'no dist is a complete answer, not a path that points nowhere');
+  assert.equal(
+    Object.hasOwn(builderConfig(record(), { tree: 'the-tree', out: 'the-out' }).config, 'electronDist'),
+    false,
+    'so the builder is left to its own resolution rather than handed a directory that is not there',
+  );
+
+  const dist = join(empty, 'node_modules', 'electron', 'dist');
+  mkdirSync(dist, { recursive: true });
+  assert.equal(installedElectron(empty), dist);
 });
 
 test("one builder call produces the installer and the zip from the tree's own manifest", async (t) => {
@@ -191,6 +217,7 @@ test('a builder that exits non-zero is refused with the tail it printed', async 
     assert.deepEqual(JSON.parse(readFileSync(args[4], 'utf8')), wanted, 'the config travels as a file');
 
     const child = new EventEmitter();
+    child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
     setImmediate(() => {
       child.stderr.emit('data', 'error: cannot make an installer\n');
@@ -205,4 +232,31 @@ test('a builder that exits non-zero is refused with the tail it printed', async 
     build({ appDir: 'the-tree', config: wanted }),
     /electron-builder exited 1 \(error: cannot make an installer\)/,
   );
+});
+
+test('a builder that says why on stdout is refused with that line, not with nothing', async (t) => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const wanted = { productName: 'Skipparr', directories: { output: 'out' } };
+
+  const run = (program, args) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    setImmediate(() => {
+      // electron-builder's logger is a `Logger` over `process.stdout`, so this is the stream the
+      // reason arrives on - and the one the first red run of the release pipeline had thrown away.
+      child.stdout.emit('data', '  packaging  platform=win32 arch=x64\n');
+      child.stdout.emit('data', '  cannot download electron  status=403\n');
+      child.emit('close', 1);
+    });
+    return child;
+  };
+
+  const build = electronBuilder({ root, run });
+
+  await assert.rejects(build({ appDir: 'the-tree', config: wanted }), (error) => {
+    assert.ok(error instanceof PackageError);
+    assert.match(error.message, /electron-builder exited 1 \(.*cannot download electron {2}status=403\)$/);
+    return true;
+  });
 });
