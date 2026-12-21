@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { FetchError } from '../scripts/fetch.mjs';
 import { ReleaseError, bumpVersion, gitCommit, keptPin, namedVersion, runRelease, writtenPin } from '../scripts/release.mjs';
-import { PackageError } from '../scripts/package.mjs';
+import { PackageError, NOTICES } from '../scripts/package.mjs';
+import { noticesText } from '../scripts/notices.mjs';
 import { SERVICES, readPin } from '../scripts/upstream.mjs';
 
 /**
@@ -163,10 +164,12 @@ test('the pin is written, the shell version bumped, and the release named at the
   assert.equal(written.apps.radarr.version, pin().apps.radarr.version, 'the two that did not move are untouched');
   assert.equal(JSON.parse(readFileSync(join(h.root, 'package.json'), 'utf8')).version, '0.0.1');
 
-  assert.deepEqual(h.handed.commit.files, ['upstream.json', 'package.json'], 'one commit carries the pin and the version');
+  assert.deepEqual(h.handed.commit.files, ['upstream.json', 'package.json', NOTICES], 'one commit carries the pin, the version and the claim that names them');
+  const named = SERVICES.map((service) => `${service} ${written.apps[service].version}`).join(', ');
   assert.equal(
     h.handed.commit.message,
-    'chore(release): pin radarr 7.0.3.10918, sonarr 4.0.20.3015, prowlarr 3.1.0.5799 and bump to 0.0.1',
+    `chore(release): pin ${named} and bump to 0.0.1`,
+    'the message names the pin the commit carries, so it cannot go stale the way a copied pair of numbers would',
   );
 
   assert.equal(h.handed.publish.tag, 'v0.0.1');
@@ -354,3 +357,26 @@ test("the release commit carries this repository's own identity, whatever the ma
   assert.deepEqual(calls.at(-1), ['git', 'push'], 'pushed before the tag can name it');
 });
 
+
+
+test('the pin and the notices move together, because a release cannot name one without the other', async (t) => {
+  const h = harness(t);
+
+  const result = await h.run();
+
+  assert.equal(
+    readFileSync(join(h.root, NOTICES), 'utf8'),
+    noticesText(result.pin),
+    'the tracked notices are the pin rendered, which is exactly what test/notices.test.js compares',
+  );
+  assert.ok(h.handed.commit.files.includes(NOTICES), 'and the commit carries them, or main goes red as it did');
+});
+
+test('a refusal leaves the notices it found, rather than deleting or half-writing them', async (t) => {
+  const h = harness(t, { refuse: 'assemble' });
+  writeFileSync(join(h.root, NOTICES), 'before\n', 'utf8');
+
+  await assert.rejects(h.run(), (error) => error instanceof ReleaseError);
+
+  assert.equal(readFileSync(join(h.root, NOTICES), 'utf8'), 'before\n', 'the file a refusal found is the file it leaves');
+});

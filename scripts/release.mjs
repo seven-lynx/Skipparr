@@ -1,11 +1,12 @@
 import { spawn as spawnProcess } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { installAll } from './fetch.mjs';
-import { artifactsFor, assemble, buildArtifacts, electronBuilder, installedElectron } from './package.mjs';
+import { noticesText } from './notices.mjs';
+import { NOTICES, artifactsFor, assemble, buildArtifacts, electronBuilder, installedElectron } from './package.mjs';
 import { report, runSelftest } from './selftest.mjs';
 import { PinError, SERVICES, feedClient, readPin, validatePin, watchFeeds } from './upstream.mjs';
 
@@ -182,8 +183,10 @@ export async function runRelease({
 
   const pinFile = join(root, 'upstream.json');
   const shellFile = join(root, 'package.json');
+  const noticesFile = join(root, NOTICES);
   const pinBefore = readFileSync(pinFile);
   const shellBefore = readFileSync(shellFile);
+  const noticesBefore = existsSync(noticesFile) ? readFileSync(noticesFile) : null;
 
   const shell = JSON.parse(shellBefore.toString('utf8'));
   const released = version === null ? bumpVersion(shell.version) : namedVersion(version, { shell: shell.version });
@@ -240,17 +243,23 @@ export async function runRelease({
 
     stage = 'pin';
     writeFileSync(pinFile, `${JSON.stringify(nextPin, null, 2)}\n`, 'utf8');
+    // The repository's own notices are the pin rendered - `test/notices.test.js` compares them byte for
+    // byte - so the writer that moves the pin moves the claim with it. Left behind, the first published
+    // release turned the suite red on `main` for naming the versions it had just replaced.
+    writeFileSync(noticesFile, noticesText(nextPin), 'utf8');
     log(`pinned ${named}, generated ${nextPin.generated}`);
   } catch (error) {
     writeFileSync(shellFile, shellBefore);
     writeFileSync(pinFile, pinBefore);
+    if (noticesBefore === null) rmSync(noticesFile, { force: true });
+    else writeFileSync(noticesFile, noticesBefore);
     throw error instanceof ReleaseError ? error : new ReleaseError(stage, `stopped (${error.message})`);
   } finally {
     rmSync(data, { recursive: true, force: true });
   }
 
   const sha = await commit({
-    files: ['upstream.json', 'package.json'],
+    files: ['upstream.json', 'package.json', NOTICES],
     message: `chore(release): pin ${named} and bump to ${released}`,
   });
   log(`committed ${sha}`);

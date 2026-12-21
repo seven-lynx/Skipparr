@@ -7,9 +7,9 @@ and the file that carries it travels with the program.
 ## Radarr
 
 - Repository: https://github.com/Radarr/Radarr
-- Version: 7.0.3.10918
-- Source commit: af772b051ac27a0615c7f8b7f78622b6dc183be0
-- Windows archive: Radarr.master.7.0.3.10918.windows-core-x64.zip
+- Version: 7.1.2.11103
+- Source commit: 20851c9cdf742c91a2d2d44a025ff0bf5d86273b
+- Windows archive: Radarr.master.7.1.2.11103.windows-core-x64.zip
 - Licence: GPL-3.0
 
 The corresponding source of Radarr is the commit above.
@@ -27,9 +27,9 @@ The corresponding source of Sonarr is the commit above.
 ## Prowlarr
 
 - Repository: https://github.com/Prowlarr/Prowlarr
-- Version: 3.1.0.5799
-- Source commit: b0b5774bf3bd594d0fb2dcd151495b5d034920ef
-- Windows archive: Prowlarr.master.3.1.0.5799.windows-core-x64.zip
+- Version: 3.2.1.5871
+- Source commit: 51c6aab6474b4c24578b015a620e46743ea5d78b
+- Windows archive: Prowlarr.master.3.2.1.5871.windows-core-x64.zip
 - Licence: GPL-3.0
 
 The corresponding source of Prowlarr is the commit above.
