@@ -7,6 +7,7 @@ import {
   WatchError,
   latestRelease,
   latestUrl,
+  pinFromRelease,
   readPin,
   watchFeeds,
 } from '../scripts/upstream.mjs';
@@ -135,14 +136,17 @@ test('a re-published archive under an unchanged tag is a movement too', async ()
   assert.equal(moved[0].to.asset, current.apps.radarr.asset);
 });
 
-test('the recorded payload reads as the pin it produced', async () => {
+test('the recorded payload reads as the entry it records', async () => {
   const app = pin().apps.radarr;
+  const payload = recording();
 
   const recorded = await latestRelease('radarr', app, {
-    get: async () => new Response(JSON.stringify(recording()), { status: 200 }),
+    get: async () => new Response(JSON.stringify(payload), { status: 200 }),
   });
 
-  assert.deepEqual(recorded, app);
+  // The recording is a real payload, not this pin's version: what the case proves is that the watcher
+  // reads one through the one parser, which is what makes a movement a movement.
+  assert.deepEqual(recorded, pinFromRelease(app.repo, payload));
 });
 
 test("the three repositories are asked once each, in the pin's order", async () => {

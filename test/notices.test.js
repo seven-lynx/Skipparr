@@ -112,7 +112,7 @@ test('--check agrees with this tree and refuses a copy that drifted or went miss
   assert.deepEqual(here.err, [], 'a green check says nothing on stderr');
   assert.match(here.out.join('\n'), /is the pin's own rendering/);
 
-  const drifted = rootWith(t, read(NOTICES).replace('7.0.3.10918', '9.9.9.9999'));
+  const drifted = rootWith(t, read(NOTICES).replace(pin().apps.radarr.version, '9.9.9.9999'));
   const moved = capture();
   assert.equal(main(['--check'], moved, drifted), 1, 'a file that disagrees is a refusal');
   assert.match(moved.err.join('\n'), /disagrees with the pin from line \d+; run node scripts\/notices\.mjs/);
