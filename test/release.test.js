@@ -97,7 +97,7 @@ function harness(t, { gateOk = true, refuse = null, movement = null, version = n
       handed.build = { manifest, options };
       failing('build');
       const base = join(options.out, `Skipparr-${manifest.version}-win-x64`);
-      return { installer: `${base}.exe`, portable: `${base}.zip`, manifest };
+      return { installer: `${base}.exe`, portable: `${base}.zip`, feed: join(options.out, 'latest.yml'), manifest };
     },
     commit: async (options) => {
       order.push('commit');
@@ -146,7 +146,8 @@ test('the version is written before the tree, so both artefact names carry it', 
   assert.deepEqual(h.handed.publish.files, [
     join(h.root, 'build', 'artifacts', 'Skipparr-0.0.1-win-x64.exe'),
     join(h.root, 'build', 'artifacts', 'Skipparr-0.0.1-win-x64.zip'),
-  ]);
+    join(h.root, 'build', 'artifacts', 'latest.yml'),
+  ], 'both artefacts and the feed an installed build reads');
 });
 
 test('the pin is written, the shell version bumped, and the release named at the commit it made', async (t) => {
