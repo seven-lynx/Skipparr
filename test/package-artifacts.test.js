@@ -234,6 +234,38 @@ test('a builder that exits non-zero is refused with the tail it printed', async 
   );
 });
 
+test('a builder that refused hands the whole log to the run, not only the tail', async () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const wanted = { productName: 'Skipparr', directories: { output: 'out' } };
+  const said = [];
+  const onStdout = '  packaging  platform=win32 arch=x64\n  at executeFinally (promise.ts:12:14)\n';
+  const onStderr = 'Error: cannot download electron\n    at Packager.build (packager.ts:459:31)\n';
+
+  const run = (program, args) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    setImmediate(() => {
+      child.stdout.emit('data', onStdout);
+      child.stderr.emit('data', onStderr);
+      child.emit('close', 1);
+    });
+    return child;
+  };
+
+  let caught;
+  await assert.rejects(
+    electronBuilder({ root, run, log: (text) => said.push(text) })({ appDir: 'the-tree', config: wanted }),
+    (error) => {
+      caught = error;
+      return error instanceof PackageError;
+    },
+  );
+
+  assert.deepEqual(said, [onStdout, onStderr], 'both streams, in full, where the run can read them');
+  assert.match(caught.message, /^electron-builder exited 1 \(/, 'and the refusal still carries its tail');
+});
+
 test('a stack trace on stderr cannot push the message out of the refusal', async () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const wanted = { productName: 'Skipparr', directories: { output: 'out' } };

@@ -510,7 +510,7 @@ async function main(argv) {
         buildArtifacts(manifest, {
           ...options,
           electronDist: installedElectron(root),
-          builder: electronBuilder({ root }),
+          builder: electronBuilder({ root, log: (text) => process.stderr.write(text) }),
         }),
       commit: gitCommit(),
       publish: ghRelease(),

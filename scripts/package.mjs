@@ -498,8 +498,12 @@ function exitCode(spawn, argv) {
  * own cache, and because a build that failed has an exit code worth carrying. The spawn
  * function is a parameter, so a case that never builds anything still exercises the refusal
  * this module owns: a builder that is not installed says so instead of pretending.
+ *
+ * `log` is the other seam. A refusal has room for a tail, and a diagnosis needs the log that tail
+ * sits in, so a builder that exits non-zero hands both of its streams to this function in full - the
+ * CLI fills it with the process's stderr, and a case passes an array.
  */
-export function electronBuilder({ root, run = spawnProcess } = {}) {
+export function electronBuilder({ root, run = spawnProcess, log = () => {} } = {}) {
   const cli = typeof root === 'string' ? join(root, 'node_modules', 'electron-builder', 'out', 'cli', 'cli.js') : null;
 
   return async ({ appDir, config }) => {
@@ -524,6 +528,10 @@ export function electronBuilder({ root, run = spawnProcess } = {}) {
       ]);
 
       if (code !== 0) {
+        // Everything it said, through the seam the CLI fills: a refusal has room for one line, and the
+        // run's console is where the log that sentence sits in has to land.
+        if (stdout !== '') log(stdout);
+        if (stderr !== '') log(stderr);
         // Both streams, because the builder logs on stdout: a refusal that kept only stderr is why the
         // first red run of the release pipeline read `electron-builder exited 1` with nothing after it.
         const tail = tailOf(stdout, stderr);
@@ -617,7 +625,7 @@ async function main(argv) {
         tree,
         out,
         electronDist: installedElectron(root),
-        builder: electronBuilder({ root }),
+        builder: electronBuilder({ root, log: (text) => process.stderr.write(text) }),
       });
 
       console.log(`built ${built.installer}`);
