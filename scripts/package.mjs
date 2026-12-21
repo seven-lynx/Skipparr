@@ -433,23 +433,33 @@ export function builderConfig(manifest, { tree, out }) {
   };
 }
 
-/** A child's exit code, with its stderr kept for the refusal when it is not zero. */
+/** The last lines a child printed, stdout first: electron-builder logs there, errors included. */
+function tailOf(stdout, stderr) {
+  const lines = (text) => text.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return [...lines(stdout).slice(-3), ...lines(stderr).slice(-3)].slice(-3).join(' | ');
+}
+
+/** A child's exit code, with what it printed kept for the refusal when it is not zero. */
 function exitCode(spawn, argv) {
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawn(argv[0], argv.slice(1), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+      child = spawn(argv[0], argv.slice(1), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     } catch (error) {
       reject(new PackageError('electron-builder', `could not be started (${error.message})`));
       return;
     }
 
+    let stdout = '';
     let stderr = '';
     child.on('error', (error) => reject(new PackageError('electron-builder', `could not be started (${error.message})`)));
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
     child.stderr.on('data', (chunk) => {
       stderr += chunk;
     });
-    child.on('close', (code) => resolve({ code, stderr }));
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
   });
 }
 
@@ -475,7 +485,7 @@ export function electronBuilder({ root, run = spawnProcess } = {}) {
       const file = join(scratch, 'electron-builder.json');
       writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
 
-      const { code, stderr } = await exitCode(run, [
+      const { code, stdout, stderr } = await exitCode(run, [
         process.execPath,
         cli,
         '--win',
@@ -487,7 +497,9 @@ export function electronBuilder({ root, run = spawnProcess } = {}) {
       ]);
 
       if (code !== 0) {
-        const tail = stderr.trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' | ');
+        // Both streams, because the builder logs on stdout: a refusal that kept only stderr is why the
+        // first red run of the release pipeline read `electron-builder exited 1` with nothing after it.
+        const tail = tailOf(stdout, stderr);
         throw new PackageError('electron-builder', `exited ${code}${tail === '' ? '' : ` (${tail})`}`);
       }
     } finally {

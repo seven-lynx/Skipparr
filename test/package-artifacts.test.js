@@ -191,6 +191,7 @@ test('a builder that exits non-zero is refused with the tail it printed', async 
     assert.deepEqual(JSON.parse(readFileSync(args[4], 'utf8')), wanted, 'the config travels as a file');
 
     const child = new EventEmitter();
+    child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
     setImmediate(() => {
       child.stderr.emit('data', 'error: cannot make an installer\n');
@@ -205,4 +206,31 @@ test('a builder that exits non-zero is refused with the tail it printed', async 
     build({ appDir: 'the-tree', config: wanted }),
     /electron-builder exited 1 \(error: cannot make an installer\)/,
   );
+});
+
+test('a builder that says why on stdout is refused with that line, not with nothing', async (t) => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const wanted = { productName: 'Skipparr', directories: { output: 'out' } };
+
+  const run = (program, args) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    setImmediate(() => {
+      // electron-builder's logger is a `Logger` over `process.stdout`, so this is the stream the
+      // reason arrives on - and the one the first red run of the release pipeline had thrown away.
+      child.stdout.emit('data', '  packaging  platform=win32 arch=x64\n');
+      child.stdout.emit('data', '  cannot download electron  status=403\n');
+      child.emit('close', 1);
+    });
+    return child;
+  };
+
+  const build = electronBuilder({ root, run });
+
+  await assert.rejects(build({ appDir: 'the-tree', config: wanted }), (error) => {
+    assert.ok(error instanceof PackageError);
+    assert.match(error.message, /electron-builder exited 1 \(.*cannot download electron {2}status=403\)$/);
+    return true;
+  });
 });
