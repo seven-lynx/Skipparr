@@ -6,7 +6,7 @@ Skipparr is a Windows desktop application that bundles three server applications
 
 ![progress](docs/badges/progress.svg)
 
-The count is rendered from `docs/platforms.json` and folded from the plan's segment pages; CI refuses a stale image. The plan is `docs/plan.md`. The record is `node rundown.mjs brief`, and every verb reads the show in `.rundown/`, which is local to this clone and never committed.
+The count is rendered from `docs/platforms.json` and folded from the plan's segment pages; CI refuses a stale image. The plan and the record are local to this clone and never committed; the record opens with `node rundown.mjs brief`, which reads the show in `.rundown/`.
 
 ## What a person needs
 
@@ -30,7 +30,7 @@ npm test                  # the suite: node:test, no network, no real service, n
 
 `vendor/` is gitignored and rebuilt from the pin. `upstream.json` is the only place a version lives - the release, the Windows archive, its sha256 and the upstream commit it was built from, per service - and a download whose bytes disagree with it is refused before it reaches the tree.
 
-`node scripts/release.mjs --dry-run` walks the release pipeline and prints what a release would download, build and publish. `--publish` is what `.github/workflows/release.yml` runs when a feed moved, and `docs/plan.md` owns the order.
+`node scripts/release.mjs --dry-run` walks the release pipeline and prints what a release would download, build and publish. `--publish` is what `.github/workflows/release.yml` runs when a feed moved, in that same order.
 
 The one release a movement cannot start is the first, because the pin is current and nothing was ever published. It is dispatched with the version it publishes at: `gh workflow run release.yml -f version=0.1.0`, or `node scripts/release.mjs --publish --first 0.1.0` on a checkout that holds `GH_TOKEN`. The version must be newer than `package.json`'s, and a tag the remote already carries is refused before anything is downloaded.
 

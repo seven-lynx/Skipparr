@@ -23,7 +23,10 @@ import { wizardMarkup, wizardPane } from '../app/renderer/wizard.js';
 const PAGE = readFileSync(new URL('../app/renderer/index.html', import.meta.url), 'utf8');
 const PRELOAD = readFileSync(new URL('../app/preload.cjs', import.meta.url), 'utf8');
 const MAIN = readFileSync(new URL('../app/main.mjs', import.meta.url), 'utf8');
-const PLAN = readFileSync(new URL('../docs/plan.md', import.meta.url), 'utf8');
+const PLAN_URL = new URL('../docs/plan.md', import.meta.url);
+const planAbsent = existsSync(PLAN_URL)
+  ? false
+  : 'docs/plan.md is local-only and is not present in this checkout';
 const RENDERER = fileURLToPath(new URL('../app/renderer/', import.meta.url));
 
 /** Every `from '<specifier>'` in a file, which is every import this page and its modules have. */
@@ -154,7 +157,8 @@ test('main reads the fact, answers with the state machine and pushes a refusal b
   assert.match(MAIN, /message: error\.message/);
 });
 
-test('docs/plan.md records the handover as a decision', () => {
+test('docs/plan.md records the handover as a decision', { skip: planAbsent }, () => {
+  const PLAN = readFileSync(PLAN_URL, 'utf8');
   assert.match(
     PLAN,
     /The first run's questions are the window's, and the page only paints them/,

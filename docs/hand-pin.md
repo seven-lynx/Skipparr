@@ -7,7 +7,7 @@ it, the schedule can be unable to run, or a republish can need a pin this reposi
 by hand. This is that procedure. It moves one app, it leaves the other two where they are, and it
 ends with two commands that prove the build rather than a claim that it ought to work.
 
-A hand pin is the pin and nothing else. The release pipeline in `docs/plan.md` still owns the
+A hand pin is the pin and nothing else. The release pipeline still owns the
 version bump, the tag and the published asset; a commit that carries this edit is a commit a
 person made, not a release.
 
@@ -16,7 +16,7 @@ person made, not a release.
 - `upstream.json` - one app's five fields, and `generated`.
 - `THIRD-PARTY-NOTICES.md` - re-rendered from the pin, never edited by hand.
 
-Nothing else. The version is in the pin and nowhere else: `README.md` and `docs/plan.md` do not
+Nothing else. The version is in the pin and nowhere else: `README.md` does not
 carry one, and `package.json` carries Skipparr's own version, which is a different number and a
 different decision.
 
@@ -177,7 +177,7 @@ node scripts/notices.mjs --check
 
 ## What this is not
 
-- **Not a release.** `docs/plan.md` owns the pipeline: it reads the pin, builds, runs the
+- **Not a release.** The release pipeline owns it: it reads the pin, builds, runs the
   selftest, commits the pin, bumps Skipparr's version and tags the result. A hand pin stops at a
   pin a person has proved.
 - **Not a second copy of the version.** If a number has to change anywhere but the pin, the pin
