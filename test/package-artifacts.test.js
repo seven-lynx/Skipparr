@@ -234,6 +234,36 @@ test('a builder that exits non-zero is refused with the tail it printed', async 
   );
 });
 
+test('a stack trace on stderr cannot push the message out of the refusal', async () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const wanted = { productName: 'Skipparr', directories: { output: 'out' } };
+
+  const run = (program, args) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    setImmediate(() => {
+      // Run 50704705178's shape: the message on stdout, four frames on stderr, and a refusal that
+      // read the frames instead of the sentence.
+      child.stdout.emit('data', '  packaging  platform=win32 arch=x64\n  failed  status=403 cannot download electron\n');
+      child.stderr.emit(
+        'data',
+        'Error: cannot download electron\n    at executeFinally (promise.ts:12:14)\n    at Packager.build (packager.ts:459:31)\n    at executeFinally (promise.ts:12:14)\n',
+      );
+      child.emit('close', 1);
+    });
+    return child;
+  };
+
+  await assert.rejects(electronBuilder({ root, run })({ appDir: 'the-tree', config: wanted }), (error) => {
+    assert.ok(error instanceof PackageError);
+    assert.match(error.message, /failed {2}status=403 cannot download electron/, 'the line the builder wrote on stdout');
+    assert.match(error.message, /Error: cannot download electron/, 'and the headline of the trace');
+    assert.doesNotMatch(error.message, /promise\.ts/, 'a frame is not a reason');
+    return true;
+  });
+});
+
 test('a builder that says why on stdout is refused with that line, not with nothing', async (t) => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const wanted = { productName: 'Skipparr', directories: { output: 'out' } };
