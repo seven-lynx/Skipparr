@@ -253,16 +253,18 @@ One workflow, two jobs, on a schedule and on demand.
 - The watcher asks each repository for its latest release, compares it to the pin, and
   exits `3` when nothing moved. Nothing moved is a green run with no output and no commit.
 - When something moved, the release job downloads the three assets, verifies each digest,
-  extracts them, reads the runtime band, packages the tree, and then runs the gate.
-- The gate is `--selftest`: the packaged application starts all three services headless,
-  reads each one's version, compares it to the pin, and exits `0` without opening a window.
-  A build whose services do not start is never published, and the gate has been seen to
-  fail before it was trusted.
+  extracts them, reads the runtime band, packages the tree, gates the tree, and builds.
+- The gate is `--selftest`, twice: the tree the assembly step made, whose binaries are started
+  and read back, and then the application the build produced - `build\artifacts\win-unpacked\Skipparr.exe`
+  - which starts the same three services out of its own `resources\` tree, reads each one's
+  version, compares it to the manifest beside that tree, and exits `0` without opening a window.
+  A build whose services do not start is never published, and the gate has been seen to fail
+  before it was trusted.
 - Only then does the job commit the new pin, bump Skipparr's version, and create the
   release at that commit, so a tag never points at a tree that disagrees with its own
-  asset. The order is verify, selftest, commit, bump, tag, publish, and a failure above any
-  of those lines leaves the pin alone. The version is written before the tree rather than
-  after the gate, because the tree's own `package.json` and both artefact names carry it; a
+  asset. The order is verify, selftest, build, gate, commit, bump, tag, publish, and a failure
+  above any of those lines leaves the pin alone. The version is written before the tree rather
+  than after the gate, because the tree's own `package.json` and both artefact names carry it; a
   stage that refuses restores those bytes, which is what leaves the pin and the version
   alone.
 - Release notes name the three versions and the upstream commit behind each, which is also

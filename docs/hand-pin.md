@@ -141,6 +141,18 @@ selftest's last line is:
 selftest ok - 3 services, versions equal the pin
 ```
 
+A build of the installer proves the same thing through the application itself, which is the gate
+the release job runs: `node scripts/package.mjs --artifacts` leaves the unpacked application under
+`build\artifacts\win-unpacked\`, and
+
+```powershell
+build\artifacts\win-unpacked\Skipparr.exe --selftest
+```
+
+starts the three services out of that build's own `resources\` tree and prints the same three rows
+and the same last line. That is the run that proves what a person downloads, because it is that
+executable: the asar, the preload and the vendor tree it finds by itself.
+
 Any other exit is a build that is not proven. A row that answers a version other than the pin's
 is the failure this procedure exists to catch: it means the archive is not the version that was
 pinned, or the service updated itself out from under the pin.
