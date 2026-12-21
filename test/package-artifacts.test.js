@@ -213,8 +213,8 @@ test('a builder that exits non-zero is refused with the tail it printed', async 
 
   const run = (program, args) => {
     assert.equal(program, process.execPath, 'the CLI runs on the Node that started the build');
-    assert.deepEqual(args.slice(1, 3), ['--win', '--x64']);
-    assert.deepEqual(JSON.parse(readFileSync(args[4], 'utf8')), wanted, 'the config travels as a file');
+    assert.deepEqual(args.slice(1, 5), ['--win', '--x64', '--publish', 'never'], 'the builder is told not to publish');
+    assert.deepEqual(JSON.parse(readFileSync(args[6], 'utf8')), wanted, 'the config travels as a file');
 
     const child = new EventEmitter();
     child.stdout = new EventEmitter();

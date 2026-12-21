@@ -584,8 +584,10 @@ checkout already has.
 
 - A builder that exits non-zero is refused with the line it printed, whichever stream it printed on
 - The run names the stage that refused, and the pin and the version are still put back on a refusal
-- The builder packs the electron the checkout installed and rebuilds nothing, and the suite reads that
-  configuration instead of a review trusting it
+- The builder packs the electron the checkout installed, rebuilds nothing, and hands the run its whole
+  log when it stops, and the suite reads that configuration instead of a review trusting it
+- The builder is told not to publish, because this repository's one publisher is the release job's
+  `gh release create`
 - A movement the watcher reports publishes a release whose notes name the three pinned versions
 
 Out of scope: a cause this tree has not seen. Keeping the builder's output is what makes the next red
