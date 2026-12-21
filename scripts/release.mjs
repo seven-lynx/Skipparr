@@ -479,13 +479,14 @@ export function packagedGate({ run = spawnProcess, timeout = GATE_TIMEOUT_MS, lo
       let stderr = '';
       let settled = false;
 
+      // Not unref'd: the bound is what keeps a run waiting for an answer instead of letting the event
+      // loop drain underneath it, which is what the suite caught as "promise still pending".
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
         child.kill();
         reject(new ReleaseError('gate', `did not answer within ${Math.round(timeout / 1000)}s, so nothing is published`));
       }, timeout);
-      if (typeof timer.unref === 'function') timer.unref();
 
       const keep = (into) => (chunk) => {
         const text = String(chunk);
