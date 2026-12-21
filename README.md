@@ -36,6 +36,8 @@ The one release a movement cannot start is the first, because the pin is current
 
 Moving one app to a version the watcher has not reached - or proving a pin by hand when the schedule cannot run - is `docs/hand-pin.md`: the four facts read off the release, the one entry edited in `upstream.json`, and the suite and the selftest that prove the build.
 
+The user guide is `docs/user-guide.md`: install, first run, the command reference, troubleshooting and the proof appendix.
+
 ## Licensing
 
 Skipparr is GPL-3.0: `LICENSE` carries the text and `package.json` says `GPL-3.0-only`. It redistributes three GPL-3.0 programs unmodified, so every release carries each program's own licence file and `THIRD-PARTY-NOTICES.md` names each program's repository, the exact source commit and its licence. That commit is also the answer to the source offer: the corresponding source of each bundled program is the commit its release was built from.
