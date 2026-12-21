@@ -86,10 +86,12 @@ test('a pin whose digest is not a sha256 is refused', (t) => {
 });
 
 test('a pin whose archive belongs to another version is refused', (t) => {
+  const pinned = pin().apps.radarr.version.replaceAll('.', '\\.');
+
   refuses(
     t,
     (copy) => (copy.apps.radarr.asset = 'Radarr.master.9.9.9.9999.windows-core-x64.zip'),
-    /radarr: asset does not name version 7\.0\.3\.10918/,
+    new RegExp(`radarr: asset does not name version ${pinned}`),
   );
 });
 
@@ -106,20 +108,30 @@ test('a pin with no generated date is refused', (t) => {
   refuses(t, (copy) => (copy.generated = 'today'), /generated is not a YYYY-MM-DD date/);
 });
 
-test('the recorded payload parses to the entry the pin carries', () => {
-  const { version, asset, sha256, commit } = pin().apps.radarr;
+test('the recorded payload parses to the entry it records', () => {
+  const payload = release();
+  const x64 = payload.assets.find((asset) => asset.name.endsWith('windows-core-x64.zip'));
 
-  assert.deepEqual(parseRelease(release()), { version, asset, sha256, commit });
+  // Derived from the recording rather than from `upstream.json`. The fixture is a real payload kept for
+  // the shape it has, and a pin that moves is a different question - the day `v0.0.1` published, this
+  // comparison was the reason `main` went red.
+  assert.deepEqual(parseRelease(payload), {
+    version: payload.tag_name.replace(/^v/, ''),
+    asset: x64.name,
+    sha256: x64.digest.split(':')[1],
+    commit: payload.target_commitish,
+  });
 });
 
-test('the macOS x64 and the Windows x86 archives are not the pin', () => {
+test('the macOS x64 and the Windows x86 archives are not the one the parser picks', () => {
   const assets = release().assets;
   const names = assets.map((asset) => asset.name);
+  const version = /(\d+\.\d+\.\d+\.\d+)/.exec(names.find((name) => name.endsWith('windows-core-x64.zip')))[1];
 
-  assert.ok(names.includes('Radarr.master.7.0.3.10918.osx-app-core-x64.zip'), 'the recording holds the macOS zip');
-  assert.ok(names.includes('Radarr.master.7.0.3.10918.windows-core-x86.zip'), 'the recording holds the x86 zip');
+  assert.ok(names.includes(`Radarr.master.${version}.osx-app-core-x64.zip`), 'the recording holds the macOS zip');
+  assert.ok(names.includes(`Radarr.master.${version}.windows-core-x86.zip`), 'the recording holds the x86 zip');
 
-  assert.equal(pickWindowsAsset(assets).name, 'Radarr.master.7.0.3.10918.windows-core-x64.zip');
+  assert.equal(pickWindowsAsset(assets).name, `Radarr.master.${version}.windows-core-x64.zip`);
 });
 
 test('the two naming families the feeds use both select their x64 zip', () => {

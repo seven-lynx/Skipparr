@@ -145,12 +145,16 @@ test('the archive holds the layout the listing reads', (t) => {
   assert.equal(serviceRoot(entries), 'Radarr', 'one top-level directory, and it is the one upstream zips');
 });
 
-test('the listing recorded from each pinned archive names one root and one exe', () => {
+test('the listing recorded from each archive names one root and one exe', () => {
   for (const service of SERVICES) {
     const listing = recorded(service);
     const entries = listing.entries.map((name) => ({ name, directory: name.endsWith('/') }));
 
-    assert.equal(listing.asset, pin().apps[service].asset, 'recorded from the archive the pin names');
+    // The recording is a layout rather than this pin's version, and the comparison to the pin is what
+    // went red on `main` when `v0.0.1` moved upstream. What the archive this repository ships really
+    // holds is proved by extracting it in the release job, which refuses a layout it did not expect.
+    assert.match(listing.asset, new RegExp(`^${listing.root}\\.`), `${service}'s recording is an archive upstream named after the program`);
+    assert.match(listing.asset, /(windows-core|win)-x64\.zip$/, `${service}'s recording is a Windows x64 zip`);
     assert.equal(serviceRoot(entries), listing.root, 'one top-level directory, and it is the one upstream zips');
     assert.ok(
       listing.entries.includes(`${listing.root}/${EXECUTABLES[service]}`),
