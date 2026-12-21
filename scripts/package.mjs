@@ -521,6 +521,11 @@ export function electronBuilder({ root, run = spawnProcess, log = () => {} } = {
         cli,
         '--win',
         '--x64',
+        // The release job publishes with `gh release create`, notes and artefacts in one act. Left to
+        // itself electron-builder reads GH_TOKEN as permission to publish as well, and the tree it is
+        // handed has no `.git` to publish from - which is the line run 50706036104 stopped on.
+        '--publish',
+        'never',
         '--config',
         file,
         '--projectDir',
