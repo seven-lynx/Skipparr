@@ -621,3 +621,27 @@ Out of scope: installing the artefact and launching the installed copy - proving
 is what this document calls the gate, and an end-to-end install is a slice of its own. A gate that runs
 on a machine with no desktop session, and any change to what the three services do once they are up.
 
+## Open items
+
+- RR-01 goals lack per-goal proofs - opens when each goal names a command or dated run that passes at the release commit
+- RR-02 end-to-end install slice is uncarved - opens when a phase owns the install slice
+- RR-03 no CHANGELOG entry for the release - opens when CHANGELOG carries 0.0.1
+- RR-07 v0.0.1 artifact was never gated by packaged --selftest - opens when a release is cut through the packaged executable gate
+- RR-09 no by-hand install/first-run/uninstall proof - opens when a dated manual run on a clean Windows machine is recorded
+- RR-10 no upgrade proof and no release rollback/withdraw path - opens when an upgrade run and rollback procedure are recorded
+- RR-14 SECURITY.md names no private reporting route - opens when SECURITY.md gives a concrete private address or channel
+- RR-16 no privacy policy/terms or user-facing telemetry statement - opens when docs state what leaves the machine and the telemetry answer
+- RR-18 README has no troubleshooting section - opens when README carries troubleshooting steps
+- RR-19 no user docs, FAQ or usage reference beyond README - opens when a user guide or FAQ exists
+- RR-24 no multi-size .ico and no win.icon in builder config - opens when the build ships an app icon
+- RR-25 branding images are untracked and non-transparent - opens when a transparent PNG or SVG logo and sources are committed under docs/branding/
+- RR-26 no screenshots of the real UI - opens when current screenshots are committed
+- RR-30 release publishes no checksums - opens when release assets include a checksum file or list
+- RR-32 no backup/restore instructions and no crash reporting path or stated none - opens when user docs cover both
+- RR-11 silent/unattended install flags undocumented - opens when NSIS flags are documented for users
+- RR-23 no support or feedback channel named - opens when README names one
+- RR-27 no wordmark, colour palette or favicon - opens when branding defines them
+- RR-28 no social preview/OG image or product page - opens when both exist
+- RR-29 About omits licence and no demo or announcement draft exists - opens when About shows the licence and demo/announcement are drafted
+- RR-33 no announcement plan or named first-days support coverage - opens when an announcement plan names coverage
+
