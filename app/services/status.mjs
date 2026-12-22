@@ -92,6 +92,36 @@ export async function ping({ port, get = GET }) {
   return { status: 'OK', port };
 }
 
+/**
+ * The API prefix the service itself advertises at `GET /api`, read rather than guessed.
+ *
+ * A prefix is its own contract, independent of the application version: Radarr and Sonarr both
+ * answer on `v3` while Prowlarr answers on `v1`, and Sonarr 5 answers `v5` while keeping `v3`
+ * deprecated. The answer carries `current` and `deprecated`; both are checked as versioned
+ * prefixes so a malformed body is a refusal, not a blank that hides a schema break.
+ */
+export async function apiInfo({ port, apiKey, get = GET }) {
+  const key = encodeURIComponent(apiKey ?? '');
+  const url = `${baseUrl(port)}/api?apikey=${key}`;
+  const body = await ask(get, url, 'api');
+
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    throw new StatusError('api', `did not answer an object (${JSON.stringify(body)})`, { url });
+  }
+
+  const current = body.current ?? body.Current;
+  if (typeof current !== 'string' || !/^v\d+$/.test(current)) {
+    throw new StatusError('api', `answered no usable current prefix (${JSON.stringify(body)})`, { url });
+  }
+
+  const raw = body.deprecated ?? body.Deprecated ?? [];
+  if (!Array.isArray(raw) || raw.some((prefix) => typeof prefix !== 'string' || !/^v\d+$/.test(prefix))) {
+    throw new StatusError('api', `answered deprecated that is not a list of prefixes (${JSON.stringify(raw)})`, { url });
+  }
+
+  return { current, deprecated: [...raw] };
+}
+
 /** The issues the service reports about itself, keeping only the three fields it names. */
 function issuesOf(body, url) {
   if (!Array.isArray(body)) {

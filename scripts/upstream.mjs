@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { API } from '../app/services/status.mjs';
 
 /**
  * The pin, and the reader that refuses a half-written one.
@@ -178,6 +179,13 @@ export function parseRelease(payload) {
     throw new PinError('release', 'is not an object');
   }
 
+  if (payload.prerelease !== undefined && payload.prerelease !== false) {
+    throw new PinError('release', 'is a prerelease, and a pin only carries a stable release');
+  }
+  if (payload.draft !== undefined && payload.draft !== false) {
+    throw new PinError('release', 'is a draft, and a pin only carries a published release');
+  }
+
   const tag = payload.tag_name;
   if (typeof tag !== 'string' || tag === '') throw new PinError('tag_name', 'is missing');
   const version = tag.replace(/^v/, '');
@@ -281,6 +289,26 @@ export async function latestRelease(service, app, { get }) {
 const MOVABLE = ['version', 'asset', 'sha256', 'commit'];
 
 /**
+ * The one known API-prefix change a pin bump can cross: Sonarr 5 answers `/api/v5` and keeps v3
+ * deprecated. It is data rather than inferred from an application version, because the other two
+ * services kept their prefix across majors.
+ */
+const API_CROSSINGS = [{ service: 'sonarr', major: 5, from: 'v3', to: 'v5' }];
+
+/** The API boundary a version movement crosses, or `null` when it crosses none. */
+export function apiCrossing(service, fromVersion, toVersion) {
+  const rule = API_CROSSINGS.find((entry) => entry.service === service);
+  if (rule === undefined) return null;
+
+  const major = (version) => Number(String(version).split('.')[0]);
+  if (major(fromVersion) < rule.major && major(toVersion) >= rule.major) {
+    return { from: rule.from, to: rule.to };
+  }
+
+  return null;
+}
+
+/**
  * The three feeds against the pin: what moved, and the code a schedule reads.
  *
  * A movement is any of the four facts a pin carries, not just the tag. A re-published archive
@@ -303,6 +331,10 @@ export async function watchFeeds(pin, { get, log = () => {} }) {
     if (fields.length === 0) continue;
 
     log(`${service.padEnd(9)}${pinned.version} -> ${release.version} (${fields.join(', ')})`);
+    const crossing = apiCrossing(service, pinned.version, release.version);
+    if (crossing !== null) {
+      log(`warn      ${service.padEnd(9)}${pinned.version} -> ${release.version} crosses /api ${crossing.from} -> ${crossing.to}`);
+    }
     moved.push({ service, from: pinned, to: release, fields });
   }
 
@@ -320,6 +352,24 @@ export function feedClient() {
   if (typeof token === 'string' && token.trim() !== '') headers.authorization = `Bearer ${token.trim()}`;
 
   return (url) => fetch(url, { headers });
+}
+
+/** The pin report, one service at a time, naming the `/api` prefix each service answers on. */
+export function pinLines(pin) {
+  const lines = [];
+
+  for (const service of SERVICES) {
+    const app = pin.apps[service];
+    lines.push(
+      `${service.padEnd(9)}${app.version.padEnd(15)}${`api ${API[service]}`.padEnd(8)}${app.repo.padEnd(18)}${app.asset}`,
+    );
+    lines.push(`${''.padEnd(9)}sha256 ${app.sha256}`);
+    lines.push(`${''.padEnd(9)}commit ${app.commit}`);
+  }
+
+  lines.push(`\n${SERVICES.length} pins, generated ${pin.generated}`);
+
+  return lines;
 }
 
 /**
@@ -345,13 +395,7 @@ async function main(argv) {
       return;
     }
 
-    for (const service of SERVICES) {
-      const app = pin.apps[service];
-      console.log(`${service.padEnd(9)}${app.version.padEnd(15)}${app.repo.padEnd(18)}${app.asset}`);
-      console.log(`${''.padEnd(9)}sha256 ${app.sha256}`);
-      console.log(`${''.padEnd(9)}commit ${app.commit}`);
-    }
-    console.log(`\n${SERVICES.length} pins, generated ${pin.generated}`);
+    for (const line of pinLines(pin)) console.log(line);
   } catch (error) {
     if (!(error instanceof PinError) && !(error instanceof WatchError)) throw error;
     console.error(`refused: ${error.message}`);

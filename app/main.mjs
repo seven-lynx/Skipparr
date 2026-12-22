@@ -21,6 +21,7 @@ import {
   applyPolicy,
   chromeFile,
   isChromeUrl,
+  viewPreferences,
 } from './policy.mjs';
 import { workingSetBytes } from './memory.mjs';
 import { report, runAppSelftest } from './selftest.mjs';
@@ -195,11 +196,14 @@ function place(window, view) {
  * One `WebContentsView` on the tab's loopback URL, added to the window and held hidden until
  * the host presents it.
  *
+ * The view gets the tab's own persistent session partition, so the three services on 127.0.0.1
+ * do not share one cookie jar.
+ *
  * The load is the service's own page. A refusal is the service not listening yet, which is not
  * the window failing, so the rejection is caught and the view keeps the URL it was given.
  */
 function createServiceView(window, tab) {
-  const view = new WebContentsView({ webPreferences: WEB_PREFERENCES });
+  const view = new WebContentsView({ webPreferences: viewPreferences(tab) });
   applyPolicy(view.webContents);
   view.setVisible(false);
   window.contentView.addChildView(view);

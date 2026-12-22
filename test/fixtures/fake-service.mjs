@@ -68,6 +68,7 @@ function main(dir) {
     stdio: 'ignore',
     windowsHide: true,
   });
+  writeFileSync(join(dir, 'service.pid'), String(process.pid), 'utf8');
   writeFileSync(join(dir, 'grandchild.pid'), String(grandchild.pid), 'utf8');
 
   const server = createServer((request, response) => {

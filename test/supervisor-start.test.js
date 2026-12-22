@@ -108,7 +108,11 @@ test('the pinned exe is spawned with the measured data argument, no window and i
   assert.equal(calls[0].args[0], `/data=${DIR}`, 'the switch the pinned build answers to');
   assert.equal(calls[0].options.cwd, dirname(EXE), 'run beside its own dlls');
   assert.equal(calls[0].options.windowsHide, true, 'no window');
-  assert.deepEqual(calls[0].options.stdio, ['ignore', 'pipe', 'pipe'], 'its output is the evidence');
+  assert.deepEqual(
+    calls[0].options.stdio,
+    ['pipe', 'pipe', 'pipe'],
+    'its output is the evidence, and its stdin is the job helper\'s parent-death pipe',
+  );
 
   assert.equal(status.state, 'running');
   assert.equal(status.port, PORT);

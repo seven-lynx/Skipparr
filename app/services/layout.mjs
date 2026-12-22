@@ -10,10 +10,11 @@ import { join } from 'node:path';
  * the first start, with a loopback address and a key we know, or the service comes up on `*` with
  * a key nobody can read until it finished writing the file it already used.
  *
- * The values here are not preferences anyone reads: they are the six keys the pinned build
- * answers to, in the order its own first write puts them. `UpdateMechanism=External` is the
- * intent that Skipparr owns updates - measured on 2026-12-12, this build rewrites it to
- * `BuiltIn` on start, so the line is a statement of intent rather than an installed lever.
+ * The values here are not preferences anyone reads: they are the keys the pinned build answers
+ * to, in the order its own first write puts them. The Windows zip has no `package_info`, so its
+ * `UpdateMechanism=External` is rewritten to `BuiltIn` on start and `UpdateAutomatically` defaults
+ * to true with a six-hour check - a bundled service would replace itself out from under the pin.
+ * `UpdateAutomatically=False` is the installed lever that keeps that schedule off.
  *
  * An existing `config.xml` is read and handed back, never rewritten: it may carry a user's own
  * edit, and a second start that overwrote it would be the product deciding it knows better.
@@ -26,7 +27,15 @@ const SERVICES = ['radarr', 'sonarr', 'prowlarr'];
 const BIND = '127.0.0.1';
 
 /** Written in this order, which is the order the pinned build's own first `config.xml` uses. */
-const SEEDED = ['BindAddress', 'Port', 'LaunchBrowser', 'ApiKey', 'UpdateMechanism', 'AnalyticsEnabled'];
+const SEEDED = [
+  'BindAddress',
+  'Port',
+  'LaunchBrowser',
+  'ApiKey',
+  'UpdateMechanism',
+  'UpdateAutomatically',
+  'AnalyticsEnabled',
+];
 
 /** Named after the file or argument that earned it, the way `RuntimeError` is. */
 export class LayoutError extends Error {
@@ -120,6 +129,9 @@ export function seedConfig({ dir, port, apiKey: key, bind = BIND, random = rando
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new LayoutError('config.xml', `was given no usable Port (${port})`);
   }
+  if (bind !== BIND) {
+    throw new LayoutError('config.xml', `was given a bind address that is not loopback (${bind})`);
+  }
 
   const file = join(dir, 'config.xml');
   const existing = readConfig(dir);
@@ -131,6 +143,7 @@ export function seedConfig({ dir, port, apiKey: key, bind = BIND, random = rando
     LaunchBrowser: 'False',
     ApiKey: key ?? apiKey(random),
     UpdateMechanism: 'External',
+    UpdateAutomatically: 'False',
     AnalyticsEnabled: 'False',
   };
 
@@ -234,6 +247,12 @@ export async function prepareService({ service, root, probe, bind = BIND, random
 
   let remembered = null;
   if (existing !== null) {
+    if (existing.BindAddress !== BIND) {
+      throw new LayoutError(
+        'config.xml BindAddress',
+        `is not loopback ${BIND} (${existing.BindAddress ?? 'missing'}); this product binds loopback only`,
+      );
+    }
     remembered = Number(existing.Port);
     if (!Number.isInteger(remembered) || remembered < 1 || remembered > 65535) {
       throw new LayoutError(`config.xml Port (${existing.Port})`, 'is not a port this product can use');

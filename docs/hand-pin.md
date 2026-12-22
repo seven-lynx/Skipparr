@@ -94,7 +94,8 @@ node scripts/upstream.mjs --check
 
 It prints `ok - 3 pins, generated <date>` and exits 0, or it names the field that is short and
 exits 1. Without `--check` the same command prints the whole pin, one app at a time, which is the
-fastest way to read back what was written.
+fastest way to read back what was written; each app's line names the `/api` prefix its current
+service advertises.
 
 ## Step 4 - re-render the notices
 
@@ -163,6 +164,8 @@ pinned, or the service updated itself out from under the pin.
 |---|---|
 | `radarr: sha256 … does not match the pin's …` | the download is not the pinned bytes - a redirect, a partial file, or the wrong asset. Re-read the digest from the release. |
 | `radarr: asset does not name version …` | the asset and the version were taken from two different releases. |
+| `release is a prerelease, and a pin only carries a stable release` | the feed answered a prerelease. Wait for a stable release; no pin is written. |
+| `digest is missing, so the asset was never hashed` | the asset carries no `sha256:<hex>` digest. Pick a release whose asset names one, or hash the downloaded bytes. |
 | `THIRD-PARTY-NOTICES.md disagrees with the pin from line N` | the notices were not re-rendered after the edit. |
 | a selftest row that `does not match the pin's` | the running service reports a version the pin does not carry. |
 

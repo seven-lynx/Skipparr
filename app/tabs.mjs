@@ -52,6 +52,18 @@ export function loopbackUrl(port) {
 }
 
 /**
+ * The persistent session a tab's view is given.
+ *
+ * Cookies for a host are shared across every port on that host, so Radarr, Sonarr and Prowlarr on
+ * `127.0.0.1:<port>` would otherwise share one cookie jar. Electron's `partition` starting with
+ * `persist:` gives the tab its own persistent session, so one service's cookie, cache and
+ * localStorage cannot be read by another.
+ */
+export function partitionFor(service) {
+  return `persist:${service}`;
+}
+
+/**
  * The three tabs, in strip order, each pointing at its own loopback URL.
  *
  * Key order in `ports` is ignored: the strip is this module's order, not the order a caller
@@ -66,7 +78,7 @@ export function tabsFor(ports) {
   return TABS.map(({ id, label }) => {
     const port = recordedPort(id, ports[id]);
 
-    return { id, label, url: loopbackUrl(port) };
+    return { id, label, url: loopbackUrl(port), partition: partitionFor(id) };
   });
 }
 

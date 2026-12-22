@@ -203,8 +203,8 @@ test('main hands the preload to its own page and never to a service view', () =>
   assert.match(MAIN, /preload\.cjs/);
   assert.match(
     MAIN,
-    /new WebContentsView\(\{ webPreferences: WEB_PREFERENCES \}\)/,
-    'a service view keeps the policy alone, so it cannot ask for anything',
+    /new WebContentsView\(\{ webPreferences: viewPreferences\(tab\) \}\)/,
+    'a service view keeps the policy plus its own session partition, so it cannot ask for anything else',
   );
   assert.match(MAIN, /ipcMain\.on\(ACTIVATE_CHANNEL/);
   assert.match(MAIN, /event\.sender !== mainWindow\.webContents/, 'only our own page may activate');

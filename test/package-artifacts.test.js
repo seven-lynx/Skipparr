@@ -5,7 +5,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { FEED, NOTICES, PackageError, artifactsFor, buildArtifacts, builderConfig, electronBuilder, installedElectron } from '../scripts/package.mjs';
+import {
+  FEED,
+  NOTICES,
+  PUBLISHER_NAME,
+  PackageError,
+  TIMESTAMP_SERVER,
+  artifactsFor,
+  buildArtifacts,
+  builderConfig,
+  electronBuilder,
+  installedElectron,
+} from '../scripts/package.mjs';
 import { FEED as APP_FEED } from '../app/updater.mjs';
 import { SERVICES } from '../scripts/upstream.mjs';
 
@@ -143,6 +154,20 @@ test('the parts travel beside the shell, so a service binary is never packed int
   ]);
   assert.equal(config.productName, 'Skipparr');
   assert.equal(config.nsis.perMachine, false, 'per-user, which is the plan\'s default until decided');
+});
+
+test('the build stays on NSIS and pins publisher, SHA-256 and an RFC 3161 timestamp', () => {
+  const config = builderConfig(record(), { tree: 'the-tree', out: 'the-out' }).config;
+
+  assert.deepEqual(config.win.target, [
+    { target: 'nsis', arch: ['x64'] },
+    { target: 'zip', arch: ['x64'] },
+  ], 'NSIS is the only auto-updatable Windows target; the zip stays the manual artefact');
+  assert.equal(config.win.signtoolOptions.publisherName, PUBLISHER_NAME, 'publisherName is explicit');
+  assert.equal(config.publish[0].publisherName, PUBLISHER_NAME, 'and travels into app-update.yml');
+  assert.deepEqual(config.win.signtoolOptions.signingHashAlgorithms, ['sha256'], 'SHA-256, not SHA-1');
+  assert.equal(config.win.signtoolOptions.rfc3161TimeStampServer, TIMESTAMP_SERVER);
+  assert.equal(config.win.verifyUpdateCodeSignature, true, 'electron-updater checks the pinned signer');
 });
 
 test('a tree that carries a runtime carries it into the installed build', (t) => {

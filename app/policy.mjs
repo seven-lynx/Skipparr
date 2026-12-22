@@ -26,6 +26,27 @@ export const WEB_PREFERENCES = Object.freeze({
   allowRunningInsecureContent: false,
 });
 
+/**
+ * The preferences for one tab's view: the policy above plus its own persistent session.
+ *
+ * The partition is part of the tab data `tabs.mjs` builds, so the view that shows Radarr and the
+ * one that shows Sonarr cannot share cookies, cache or localStorage merely because both are on
+ * `127.0.0.1`. A tab without a `persist:<service>` partition is refused rather than given the
+ * default session, which is the cross-service jar this exists to prevent.
+ */
+export function viewPreferences(tab) {
+  if (
+    tab === null ||
+    typeof tab !== 'object' ||
+    typeof tab.partition !== 'string' ||
+    !/^persist:[a-z0-9-]+$/.test(tab.partition)
+  ) {
+    throw new TypeError('policy needs a tab with its own persist partition');
+  }
+
+  return { ...WEB_PREFERENCES, partition: tab.partition };
+}
+
 const BIND = '127.0.0.1';
 
 /**

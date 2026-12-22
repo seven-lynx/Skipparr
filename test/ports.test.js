@@ -172,3 +172,17 @@ test('a config whose port is not a port is refused before any spawn', async (t) 
     /config\.xml Port \(soon\) is not a port this product can use/,
   );
 });
+
+test('a remembered config that binds anything but loopback is refused before any spawn', async (t) => {
+  const base = root(t);
+  const prepared = await prepareService({ service: 'radarr', root: base, probe: probeFrom().probe });
+
+  const wide = readConfig(prepared.dir);
+  wide.BindAddress = '*';
+  writeFileSync(join(prepared.dir, 'config.xml'), configXml(wide), 'utf8');
+
+  await assert.rejects(
+    prepareService({ service: 'radarr', root: base, probe: probeFrom().probe }),
+    /config\.xml BindAddress is not loopback 127\.0\.0\.1 \(\*\); this product binds loopback only/,
+  );
+});

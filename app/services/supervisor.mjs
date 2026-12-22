@@ -1,6 +1,7 @@
 import { spawn as spawnProcess } from 'node:child_process';
 import { dirname } from 'node:path';
 import { redact } from '../logs.mjs';
+import { createJobSpawn } from './job.mjs';
 
 /**
  * The supervisor: one service, one process, one port, and an answer from the service itself.
@@ -75,6 +76,10 @@ function deadline(ms) {
  * only the one this module holds leaves a service holding the port and the database after the
  * window says it stopped. `taskkill /T` is how Windows ends a tree, which is the platform this
  * product ships to; a test hands in its own and never starts one.
+ *
+ * The start itself goes through `job.mjs`, which puts the service in a Windows Job Object with
+ * `KILL_ON_JOB_CLOSE`: a shell that is hard-killed closes the job and the service tree goes with
+ * it, where `taskkill` (which only runs on a stop the shell asks for) could not reach it.
  */
 const KILL_TREE = (pid) =>
   new Promise((resolve) => {
@@ -102,7 +107,7 @@ export function createSupervisor({
   dir,
   port,
   ping,
-  spawn = spawnProcess,
+  spawn = createJobSpawn(),
   sleep = SLEEP,
   now = Date.now,
   killTree = KILL_TREE,
@@ -244,7 +249,8 @@ export function createSupervisor({
       child = spawn(exe, [...args, dataArgument(dir)], {
         cwd: dirname(exe),
         windowsHide: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        // A pipe on stdin, never `ignore`: the helper reads it to notice a hard-killed shell.
+        stdio: ['pipe', 'pipe', 'pipe'],
       });
     } catch (error) {
       state.state = 'failed';

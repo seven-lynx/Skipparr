@@ -6,8 +6,10 @@ import test from 'node:test';
 import {
   PinError,
   SERVICES,
+  apiCrossing,
   digestToSha256,
   parseRelease,
+  pinLines,
   pickWindowsAsset,
   pinFromRelease,
   readPin,
@@ -167,4 +169,39 @@ test('a release with no commit, and a payload with no repository, are refused', 
 
   assert.throws(() => parseRelease(payload), /target_commitish is not a 40 character commit/);
   assert.throws(() => pinFromRelease('Radarr', release()), /repo is not an "owner\/name" repository/);
+});
+
+test('a prerelease or draft payload is refused, and a stable one names its release', () => {
+  const stable = release();
+
+  assert.ok(parseRelease(stable).version, 'the recorded stable release still parses');
+  assert.throws(
+    () => parseRelease({ ...stable, prerelease: true }),
+    /release is a prerelease, and a pin only carries a stable release/,
+  );
+  assert.throws(
+    () => parseRelease({ ...stable, draft: true }),
+    /release is a draft, and a pin only carries a published release/,
+  );
+  assert.ok(parseRelease({ ...stable, prerelease: false, draft: false }).version, 'explicit false is stable');
+});
+
+test('a Windows asset with no digest is refused before it can become a pin', () => {
+  const payload = release();
+  const windows = payload.assets.find((asset) => asset.name.includes('windows-core-x64.zip'));
+  delete windows.digest;
+
+  assert.throws(() => parseRelease(payload), /digest is missing, so the asset was never hashed/);
+});
+
+test('the pin report names each service /api prefix, and only a known crossing warns', () => {
+  const lines = pinLines(pin()).join('\n');
+
+  assert.match(lines, /radarr\s+7\.1\.2\.11103\s+api v3/);
+  assert.match(lines, /sonarr\s+4\.0\.20\.3014\s+api v3/);
+  assert.match(lines, /prowlarr\s+3\.2\.1\.5871\s+api v1/);
+
+  assert.deepEqual(apiCrossing('sonarr', '4.0.20.3014', '5.0.0.3190'), { from: 'v3', to: 'v5' });
+  assert.equal(apiCrossing('sonarr', '4.0.20.3014', '4.0.21.3000'), null);
+  assert.equal(apiCrossing('radarr', '7.1.2.11103', '8.0.0.1'), null);
 });
