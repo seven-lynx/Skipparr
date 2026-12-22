@@ -15,7 +15,7 @@ The count is rendered from `docs/platforms.json` and folded from the plan's segm
 - A media root on a local or network drive, or the appetite to pick one on the first run.
 - Optionally, indexer accounts. Without them Radarr and Sonarr run and find nothing, which is a state the status bar names rather than hides.
 
-A tagged release publishes the NSIS installer and the portable zip, which is the install path. Until this repository has one, build from a clone with the commands below. The Windows installer is free-code-signed through the [SignPath Foundation](https://signpath.org/) (application pending as of 2026-12-21): free code signing provided by SignPath.io, certificate by SignPath Foundation.
+A tagged release publishes the NSIS installer and the portable zip, which is the install path. Until this repository has one, build from a clone with the commands below. The SignPath Foundation application was rejected on 2026-12-22, so Windows installers are unsigned: no SignPath certificate or signing job is used. SmartScreen may show a warning; choose **More info**, then **Run anyway**.
 
 ## Working on it
 

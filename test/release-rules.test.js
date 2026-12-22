@@ -15,7 +15,11 @@ const UPDATER = readFileSync(new URL('../app/updater.mjs', import.meta.url), 'ut
 test('the release docs name every signing and installer rule', () => {
   assert.match(DOCS, /Stay on NSIS/);
   assert.match(DOCS, /only Windows target electron-updater supports/);
-  assert.match(DOCS, /Sign the installer before `latest\.yml`/);
+  assert.match(DOCS, /No code signing/);
+  assert.match(DOCS, /SignPath Foundation application was rejected on\s+2026-12-22/);
+  assert.match(DOCS, /Windows installers are unsigned/);
+  assert.match(DOCS, /no SignPath certificate or\s+signing job is used/);
+  assert.match(DOCS, /sign before `latest\.yml`/);
   assert.match(DOCS, /Set `publisherName` explicitly/);
   assert.match(DOCS, /win\.signtoolOptions\.publisherName/);
   assert.match(DOCS, /refuses an NSIS update whose Authenticode\s+signer does not match/);

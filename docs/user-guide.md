@@ -45,7 +45,8 @@ and republishes Skipparr whenever any of the three upstreams ships a release
   interfaces; no patching upstream binaries; no installing or managing
   download clients, indexers, or a media server; no multi-user hosting, remote
   access, or any bind address other than loopback; no Linux or macOS (Windows
-  x64 only); no code signing for the first release; no plugin system or extra
+  x64 only); no code signing (the SignPath Foundation application was rejected
+  on 2026-12-22, so Windows installers are unsigned); no plugin system or extra
   settings.
 - **License.** GPL-3.0-only (`package.json` `"license": "GPL-3.0-only"`). It
   redistributes three GPL-3.0 programs unmodified; each release carries each
@@ -346,21 +347,27 @@ normal output goes to stdout.
   MSI and MSIX are not auto-updatable by it, and the portable zip cannot
   replace itself. The build config targets `nsis` and `zip` for x64 and no
   other installer format.
-- **Sign the installer before `latest.yml`.** electron-builder signs each
-  executable and the NSIS installer during the target build, before it writes
-  the update manifest. Never sign or edit an installer after `latest.yml` is
-  generated: the feed carries the signed bytes' hash, so post-processing makes
-  the artefact and the manifest disagree.
+- **No code signing.** The SignPath Foundation application was rejected on
+  2026-12-22, so Windows installers are unsigned; no SignPath certificate or
+  signing job is used. SmartScreen may warn on first run; choose **More info**,
+  then **Run anyway**.
+- **If a certificate is ever bought, sign before `latest.yml`.** No signing
+  occurs today. electron-builder would sign each executable and the NSIS
+  installer during the target build, before writing the update manifest;
+  never sign or edit an installer after `latest.yml` is generated, because
+  the feed carries the signed bytes' hash and post-processing makes the
+  artifact and the manifest disagree.
 - **Set `publisherName` explicitly.** `win.signtoolOptions.publisherName` (the
   electron-builder 26 spelling of the publisher pin) is set to `seven-lynx`,
   and the GitHub publish config carries the same `publisherName` into
-  `app-update.yml`. electron-updater refuses an NSIS update whose Authenticode
-  signer does not match that pinned name; keep the certificate subject aligned
-  across renewals.
-- **SHA-256 with an RFC 3161 timestamp.** Signing uses
+  `app-update.yml`. No certificate is used today; if one is bought,
+  electron-updater refuses an NSIS update whose Authenticode signer does not match
+  that pinned name, so keep the certificate subject aligned.
+- **SHA-256 with an RFC 3161 timestamp.** The build config sets
   `signingHashAlgorithms: ['sha256']` and
-  `rfc3161TimeStampServer: http://timestamp.digicert.com`, so signatures stay
-  verifiable after the signing certificate expires.
+  `rfc3161TimeStampServer: http://timestamp.digicert.com`, so any future
+  signature would stay verifiable after the signing certificate expires;
+  these options are inert while no certificate is present.
 - **Channels have sharp edges.** `latest` is the stable channel; `beta` users
   also receive stable releases and `alpha` users receive all three. Setting
   `autoUpdater.channel` also sets `allowDowngrade = true`; this product
@@ -410,8 +417,10 @@ refused run's data directory for reading.
   six-hour check could replace a pinned binary. The pin report names each
   service's `/api` prefix, and a prerelease or an asset with no digest is
   refused before it becomes a pin.
-- No code signing for the first release; the release notes say so and Windows
-  may warn on first run.
+- No code signing: the SignPath Foundation application was rejected on
+  2026-12-22, so Windows installers are unsigned and no SignPath certificate or
+  signing job is used; the release notes say so and Windows may warn on first
+  run, with **More info** and **Run anyway** on the SmartScreen warning.
 - The portable zip cannot replace its own files while running; About reports
   `cannot` rather than offering a failing button.
 - **Uninstall/cleanup**: delete `%LOCALAPPDATA%\Skipparr` (state and service
