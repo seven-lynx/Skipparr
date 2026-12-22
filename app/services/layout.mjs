@@ -120,6 +120,9 @@ export function seedConfig({ dir, port, apiKey: key, bind = BIND, random = rando
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new LayoutError('config.xml', `was given no usable Port (${port})`);
   }
+  if (bind !== BIND) {
+    throw new LayoutError('config.xml', `was given a bind address that is not loopback (${bind})`);
+  }
 
   const file = join(dir, 'config.xml');
   const existing = readConfig(dir);
@@ -234,6 +237,12 @@ export async function prepareService({ service, root, probe, bind = BIND, random
 
   let remembered = null;
   if (existing !== null) {
+    if (existing.BindAddress !== BIND) {
+      throw new LayoutError(
+        'config.xml BindAddress',
+        `is not loopback ${BIND} (${existing.BindAddress ?? 'missing'}); this product binds loopback only`,
+      );
+    }
     remembered = Number(existing.Port);
     if (!Number.isInteger(remembered) || remembered < 1 || remembered > 65535) {
       throw new LayoutError(`config.xml Port (${existing.Port})`, 'is not a port this product can use');

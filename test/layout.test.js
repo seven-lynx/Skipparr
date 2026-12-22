@@ -151,6 +151,20 @@ test('a port no socket could take is refused before a file is written', (t) => {
   assert.equal(readConfig(dir), null, 'nothing was written on the way to the refusal');
 });
 
+test('a bind address that is not loopback is refused before a file is written', (t) => {
+  const dir = dataDir(root(t), 'radarr');
+
+  assert.throws(
+    () => seedConfig({ dir, port: 7878, bind: '*' }),
+    /config\.xml was given a bind address that is not loopback \(\*\)/,
+  );
+  assert.throws(
+    () => seedConfig({ dir, port: 7878, bind: '0.0.0.0' }),
+    /config\.xml was given a bind address that is not loopback \(0\.0\.0\.0\)/,
+  );
+  assert.equal(readConfig(dir), null, 'nothing was written on the way to the refusal');
+});
+
 test('a document missing a key is refused instead of written half-read', () => {
   const values = { BindAddress: '127.0.0.1', Port: '7878' };
 

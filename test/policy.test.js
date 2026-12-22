@@ -9,6 +9,7 @@ import {
   chromeFile,
   isAllowedUrl,
   isChromeUrl,
+  viewPreferences,
 } from '../app/policy.mjs';
 
 /**
@@ -58,6 +59,23 @@ test('every view gets context isolation on, node integration off and sandbox on'
   assert.equal(WEB_PREFERENCES.webviewTag, false);
   assert.equal(WEB_PREFERENCES.webSecurity, true);
   assert.equal(WEB_PREFERENCES.allowRunningInsecureContent, false);
+});
+
+test('a service view gets its tab\'s own partition on top of the shared policy', () => {
+  const prefs = viewPreferences({ id: 'sonarr', partition: 'persist:sonarr' });
+
+  assert.equal(prefs.partition, 'persist:sonarr');
+  assert.equal(prefs.contextIsolation, true);
+  assert.equal(prefs.nodeIntegration, false);
+  assert.equal(prefs.sandbox, true);
+  assert.notEqual(prefs, WEB_PREFERENCES, 'the shared policy is not mutated by one tab');
+  assert.equal(WEB_PREFERENCES.partition, undefined, 'no tab receives the default session by accident');
+
+  assert.throws(() => viewPreferences({ id: 'sonarr' }), /needs a tab with its own persist partition/);
+  assert.throws(() => viewPreferences({ id: 'sonarr', partition: 'shared' }), /needs a tab with its own persist partition/);
+
+  const main = readFileSync(new URL('../app/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /new WebContentsView\(\{ webPreferences: viewPreferences\(tab\) \}\)/, 'the shell gives every tab view its own session');
 });
 
 test('only http on 127.0.0.1 is allowed', () => {
@@ -171,7 +189,7 @@ test('a webview attaching off loopback is refused and an allowed one is hardened
 test('main.mjs gives the preferences to every view, serves its own page, and hands a launch one stop', () => {
   const main = readFileSync(new URL('../app/main.mjs', import.meta.url), 'utf8');
 
-  assert.match(main, /new WebContentsView\(\{ webPreferences: WEB_PREFERENCES \}\)/);
+  assert.match(main, /new WebContentsView\(\{ webPreferences: viewPreferences\(tab\) \}\)/);
   assert.match(main, /applyPolicy\(view\.webContents\)/);
   assert.match(main, /import \{[^}]*WEB_PREFERENCES[^}]*\} from '\.\/policy\.mjs'/);
   assert.match(main, /protocol\.registerSchemesAsPrivileged\(/, 'the scheme is registered before the app is ready');

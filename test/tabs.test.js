@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { TabsError, createTabHost, tabsFor } from '../app/tabs.mjs';
+import { TabsError, createTabHost, partitionFor, tabsFor } from '../app/tabs.mjs';
 
 /**
  * The tab model, driven with a view constructor the test owns.
@@ -32,15 +32,25 @@ test('three tabs resolve to three loopback URLs from the ports the layout record
   const tabs = tabsFor({ prowlarr: 9696, radarr: 7878, sonarr: 8989 });
 
   assert.deepEqual(tabs, [
-    { id: 'radarr', label: 'Radarr', url: 'http://127.0.0.1:7878' },
-    { id: 'sonarr', label: 'Sonarr', url: 'http://127.0.0.1:8989' },
-    { id: 'prowlarr', label: 'Prowlarr', url: 'http://127.0.0.1:9696' },
+    { id: 'radarr', label: 'Radarr', url: 'http://127.0.0.1:7878', partition: 'persist:radarr' },
+    { id: 'sonarr', label: 'Sonarr', url: 'http://127.0.0.1:8989', partition: 'persist:sonarr' },
+    { id: 'prowlarr', label: 'Prowlarr', url: 'http://127.0.0.1:9696', partition: 'persist:prowlarr' },
   ]);
   assert.deepEqual(
     tabs.map((tab) => tab.url),
     tabsFor(PORTS).map((tab) => tab.url),
     'strip order is the module\'s, not the order the ports were written in',
   );
+});
+
+test('each tab has its own persistent session partition, so cookies on 127.0.0.1 are not shared', () => {
+  const tabs = tabsFor(PORTS);
+  const partitions = tabs.map((tab) => tab.partition);
+
+  assert.deepEqual(partitions, ['persist:radarr', 'persist:sonarr', 'persist:prowlarr']);
+  assert.equal(new Set(partitions).size, tabs.length, 'no two services share a jar');
+  assert.equal(partitionFor('radarr'), 'persist:radarr');
+  assert.notEqual(partitionFor('radarr'), partitionFor('sonarr'));
 });
 
 test('a port the layout moved, including one recorded as text, is that service\'s URL', () => {
