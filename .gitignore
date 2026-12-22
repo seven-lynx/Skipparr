@@ -2,4 +2,5 @@
 /.openclaw/
 node_modules/
 /vendor/
-/build/
+/build/*
+!/build/icon.ico
