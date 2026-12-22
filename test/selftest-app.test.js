@@ -98,6 +98,11 @@ function served(versions) {
   return async ({ port }) => ({ version: versions[SERVICES[port - 7100]] });
 }
 
+/** The `/api` answer per port: the prefix each service advertises today. */
+function apiServed(current = { radarr: 'v3', sonarr: 'v3', prowlarr: 'v1' }) {
+  return async ({ port }) => ({ current: current[SERVICES[port - 7100]], deprecated: [] });
+}
+
 test('the manifest is read beside the tree, which is where both writers put it', (t) => {
   const { dir, vendor } = tree(t);
   const { file, pinned } = readPinned(vendor);
@@ -115,6 +120,7 @@ test('three versions equal to the manifest are a green gate', async (t) => {
     data: scratch(t, 'data'),
     launch: fleet.launch,
     status: served(PINNED),
+    api: apiServed(),
   });
 
   assert.equal(ok, true);
@@ -124,6 +130,7 @@ test('three versions equal to the manifest are a green gate', async (t) => {
   );
   assert.deepEqual(fleet.stopped, [...SERVICES], 'every service that started was stopped');
   assert.match(report(rows).join('\n'), /radarr\s+7\.1\.2\.11103\s+matches the pin/);
+  assert.match(report(rows).join('\n'), /radarr\s+7\.1\.2\.11103\s+matches the pin  api v3/, 'the gate names the /api prefix');
 });
 
 test('a version that disagrees is a red gate naming the service', async (t) => {
@@ -135,6 +142,7 @@ test('a version that disagrees is a red gate naming the service', async (t) => {
     data: scratch(t, 'data'),
     launch: fleet.launch,
     status: served({ ...PINNED, sonarr: '4.0.19.3000' }),
+    api: apiServed(),
   });
 
   assert.equal(ok, false);
@@ -157,6 +165,7 @@ test('a service the launch could not start is a failed row, and the walk continu
     data: scratch(t, 'data'),
     launch: fleet.launch,
     status: served(PINNED),
+    api: apiServed(),
   });
 
   assert.equal(ok, false);
@@ -176,6 +185,7 @@ test('a service that would not stop fails the gate rather than pass half-running
     data: scratch(t, 'data'),
     launch: fleet.launch,
     status: served(PINNED),
+    api: apiServed(),
   });
 
   assert.equal(ok, false);
@@ -193,6 +203,7 @@ test('a tree with no manifest beside it is refused before anything is launched',
         throw new Error('a gate that refused must not start a service');
       },
       status: served(PINNED),
+      api: apiServed(),
     }),
     (error) => error instanceof SelftestError && /manifest\.json is not beside/.test(error.message),
   );
@@ -205,7 +216,13 @@ test('a manifest with no version for one service is refused, naming the service'
   writeFileSync(join(dir, 'manifest.json'), `${JSON.stringify(written)}\n`);
 
   await assert.rejects(
-    runAppSelftest({ tree: vendor, data: scratch(t, 'data'), launch: launchOf().launch, status: served(PINNED) }),
+    runAppSelftest({
+      tree: vendor,
+      data: scratch(t, 'data'),
+      launch: launchOf().launch,
+      status: served(PINNED),
+      api: apiServed(),
+    }),
     (error) => error instanceof SelftestError && /manifest\.json: sonarr names no version/.test(error.message),
   );
 });
@@ -221,6 +238,30 @@ test('a row is false when either half is missing', () => {
   assert.equal(rowFor('radarr', '7.1.2.11103', { version: '7.1.2.11103', problem: 'refused' }).ok, false);
   assert.equal(rowFor('radarr', '7.1.2.11103', {}).ok, false);
   assert.match(report([rowFor('radarr', '1.0.0', {})])[0], /no answer\s+does not match the pin's 1\.0\.0/);
+  assert.match(
+    report([rowFor('radarr', '1.0.0', { version: '1.0.0', api: 'v5' })])[0],
+    /matches the pin  api v5/,
+    'the /api prefix is part of the pin report',
+  );
+});
+
+test('a /api prefix that differs from the pinned map is warned about, and still named', async (t) => {
+  const { vendor } = tree(t);
+  const fleet = launchOf();
+  const lines = [];
+
+  const { rows, ok } = await runAppSelftest({
+    tree: vendor,
+    data: scratch(t, 'data'),
+    launch: fleet.launch,
+    status: served(PINNED),
+    api: apiServed({ radarr: 'v3', sonarr: 'v5', prowlarr: 'v1' }),
+    log: (line) => lines.push(line),
+  });
+
+  assert.equal(ok, true, 'a new prefix is reported before a pin crosses it, not hidden');
+  assert.equal(rows.find((row) => row.service === 'sonarr').api, 'v5');
+  assert.match(lines.join('\n'), /warn\s+sonarr advertises \/api v5, while this build calls v3/);
 });
 
 test('main runs the gate before the lock and the window, and builds neither on that path', () => {

@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { prepareService } from '../app/services/layout.mjs';
 import { report, rowFor } from '../app/selftest.mjs';
-import { API, ping, systemStatus } from '../app/services/status.mjs';
+import { API, apiInfo, ping, systemStatus } from '../app/services/status.mjs';
 import { createSupervisor } from '../app/services/supervisor.mjs';
 import { PackageError, readManifest } from './package.mjs';
 import { SERVICES } from './upstream.mjs';
@@ -91,6 +91,7 @@ export async function runSelftest({
 
     let started = null;
     let reported = null;
+    let prefix = null;
     let problem = null;
 
     try {
@@ -106,7 +107,11 @@ export async function runSelftest({
       log(`starting ${service} ${app.version} on port ${prepared.port}`);
       await started.start();
       reported = await systemStatus({ port: prepared.port, apiKey: prepared.apiKey, api: API[service], get });
-      log(`${service} answered ${reported.version}`);
+      prefix = (await apiInfo({ port: prepared.port, apiKey: prepared.apiKey, get })).current;
+      log(`${service} answered ${reported.version} (api ${prefix})`);
+      if (prefix !== API[service]) {
+        log(`warn      ${service} advertises /api ${prefix}, while this build calls ${API[service]}`);
+      }
     } catch (error) {
       const tail = Array.isArray(error.tail) && error.tail.length > 0 ? ` (last: ${error.tail.at(-1)})` : '';
       problem = `${error.message}${tail}`;
@@ -121,7 +126,7 @@ export async function runSelftest({
       }
     }
 
-    rows.push(rowFor(service, app.version, { version: reported?.version ?? null, problem }));
+    rows.push(rowFor(service, app.version, { version: reported?.version ?? null, api: prefix, problem }));
   }
 
   return { rows, ok: rows.every((row) => row.ok) };

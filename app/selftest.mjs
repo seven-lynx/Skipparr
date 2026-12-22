@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { SERVICES, boot as startLaunch, probePort } from './boot.mjs';
-import { API, systemStatus } from './services/status.mjs';
+import { API, apiInfo, systemStatus } from './services/status.mjs';
 
 /**
  * The application's own gate: the three services, started the way a launch starts them, read back
@@ -48,18 +48,22 @@ function tailOf(error) {
  * A row is false when either half is missing - a service that never answered has no version, and a
  * version that disagrees is not a pass - so the caller reads one boolean rather than two nullables.
  */
-export function rowFor(service, pinned, { version = null, problem = null } = {}) {
-  return { service, pinned, version, ok: problem === null && version === pinned, problem };
+export function rowFor(service, pinned, { version = null, api = null, problem = null } = {}) {
+  return { service, pinned, version, api, ok: problem === null && version === pinned, problem };
 }
 
-/** The rows as lines, each naming the service and both numbers when they disagree. */
+/**
+ * The rows as lines, each naming the service, both version numbers when they disagree and the
+ * API prefix the service answered at `/api`.
+ */
 export function report(rows) {
   return rows.map((row) => {
     const answered = row.version === null ? 'no answer' : row.version;
     const verdict = row.ok ? 'matches the pin' : `does not match the pin's ${row.pinned}`;
     const why = row.problem === null ? '' : ` (${row.problem})`;
+    const prefix = row.api === null || row.api === undefined ? '' : `  api ${row.api}`;
 
-    return `${row.service.padEnd(9)}${answered.padEnd(15)}${verdict}${why}`;
+    return `${row.service.padEnd(9)}${answered.padEnd(15)}${verdict}${why}${prefix}`;
   });
 }
 
@@ -153,6 +157,7 @@ export async function runAppSelftest({
   data,
   launch = startLaunch,
   status = systemStatus,
+  api = apiInfo,
   probe = probePort,
   read = readFileSync,
   log = () => {},
@@ -165,6 +170,9 @@ export async function runAppSelftest({
   }
   if (typeof status !== 'function') {
     throw new SelftestError('selftest', 'was given no status call to read a service with');
+  }
+  if (typeof api !== 'function') {
+    throw new SelftestError('selftest', 'was given no api call to read a service with');
   }
 
   const { pinned } = readPinned(tree, { read });
@@ -180,16 +188,23 @@ export async function runAppSelftest({
       }
 
       let reported = null;
+      let prefix = null;
       let problem = null;
 
       try {
         reported = await status({ port: row.port, apiKey: row.apiKey, api: API[row.service] });
-        log(`${row.service} answered ${reported.version}`);
+        prefix = (await api({ port: row.port, apiKey: row.apiKey })).current;
+        log(`${row.service} answered ${reported.version} (api ${prefix})`);
+        if (prefix !== API[row.service]) {
+          log(`warn      ${row.service} advertises /api ${prefix}, while this build calls ${API[row.service]}`);
+        }
       } catch (error) {
         problem = `${error.message}${tailOf(error)}`;
       }
 
-      rows.push(rowFor(row.service, pinned[row.service], { version: reported?.version ?? null, problem }));
+      rows.push(
+        rowFor(row.service, pinned[row.service], { version: reported?.version ?? null, api: prefix, problem }),
+      );
     }
   } finally {
     const failedToStop = await stopEvery(launched.services);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { API, StatusError, baseUrl, ping, systemStatus } from '../app/services/status.mjs';
+import { API, StatusError, apiInfo, baseUrl, ping, systemStatus } from '../app/services/status.mjs';
 
 /**
  * The bodies below are the ones the pinned Radarr actually answered on 2026-12-12, cut down to
@@ -54,6 +54,34 @@ test('a ping that answers anything but OK is the one error shape', async () => {
     assert.match(error.message, /^ping did not answer OK \(\{"status":"Starting"\}\)$/);
     return true;
   });
+});
+
+test('the /api discovery names the prefix the service actually advertises', async () => {
+  const url = `${BASE}/api?apikey=${KEY}`;
+  const { get, asked } = canned({
+    [url]: { status: 200, body: { current: 'v3', deprecated: [] } },
+  });
+
+  const info = await apiInfo({ port: PORT, apiKey: KEY, get });
+
+  assert.deepEqual(info, { current: 'v3', deprecated: [] });
+  assert.deepEqual(asked, [url], 'one call with the service key');
+});
+
+test('a /api body with no usable prefix or bad deprecated list is refused', async () => {
+  const url = `${BASE}/api?apikey=${KEY}`;
+
+  for (const body of [null, {}, { current: 'three' }, { current: 'v3', deprecated: 'v1' }, { current: 'v3', deprecated: [1] }]) {
+    const { get } = canned({ [url]: { status: 200, body } });
+    await assert.rejects(
+      apiInfo({ port: PORT, apiKey: KEY, get }),
+      (error) => {
+        assert.ok(error instanceof StatusError);
+        assert.equal(error.where, 'api');
+        return true;
+      },
+    );
+  }
 });
 
 test('a canned system status yields the version it is running and the issues it reports', async () => {

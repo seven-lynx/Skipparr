@@ -122,6 +122,44 @@ test('one moved tag exits 0 and is named with the fields that moved', async () =
   assert.match(lines.join('\n'), /sonarr\s+4\.0\.20\.3014 -> 4\.0\.20\.3015/);
 });
 
+test('a movement across a known /api boundary is warned before the pin is written', async () => {
+  const current = pin();
+  const answers = unmoved();
+  const app = current.apps.sonarr;
+  const version = '5.0.0.3190';
+  answers[app.repo] = payloadFor(app, (payload) => {
+    payload.tag_name = `v${version}`;
+    payload.assets[0] = {
+      ...payload.assets[0],
+      name: `Sonarr.develop.${version}.win-x64.zip`,
+      digest: `sha256:${'d'.repeat(64)}`,
+    };
+  });
+  const lines = [];
+
+  const { moved, code } = await watchFeeds(current, { get: feeds(answers).get, log: (line) => lines.push(line) });
+
+  assert.equal(code, 0);
+  assert.equal(moved[0].service, 'sonarr');
+  assert.match(lines.join('\n'), /warn\s+sonarr\s+4\.0\.20\.3014 -> 5\.0\.0\.3190 crosses \/api v3 -> v5/);
+});
+
+test('a latest-release payload marked prerelease is refused rather than read as a pin', async () => {
+  const app = pin().apps.sonarr;
+  const payload = payloadFor(app, (release) => {
+    release.prerelease = true;
+  });
+
+  await assert.rejects(
+    latestRelease('sonarr', app, { get: async () => new Response(JSON.stringify(payload), { status: 200 }) }),
+    (error) => {
+      assert.ok(error instanceof WatchError);
+      assert.match(error.message, /prerelease/);
+      return true;
+    },
+  );
+});
+
 test('a re-published archive under an unchanged tag is a movement too', async () => {
   const current = pin();
   const answers = unmoved();

@@ -56,12 +56,14 @@ test('a first run writes every key of a config.xml before any service is spawned
     LaunchBrowser: 'False',
     ApiKey: 'abababababababababababababababab',
     UpdateMechanism: 'External',
+    UpdateAutomatically: 'False',
     AnalyticsEnabled: 'False',
   });
 
   const onDisk = readConfig(dir);
   assert.deepEqual(onDisk, seeded.values, 'what the service reads is what was reported');
   assert.doesNotMatch(readFileSync(seeded.file, 'utf8'), /\*/, 'the bind is never every interface');
+  assert.equal(seeded.values.UpdateAutomatically, 'False', 'the bundled service stays off its own update clock');
 });
 
 test('the key is sixteen random bytes as thirty-two lowercase hex, as the service demands', () => {
@@ -168,7 +170,7 @@ test('a bind address that is not loopback is refused before a file is written', 
 test('a document missing a key is refused instead of written half-read', () => {
   const values = { BindAddress: '127.0.0.1', Port: '7878' };
 
-  assert.throws(() => configXml(values), /config\.xml was not given LaunchBrowser, ApiKey, UpdateMechanism, AnalyticsEnabled/);
+  assert.throws(() => configXml(values), /config\.xml was not given LaunchBrowser, ApiKey, UpdateMechanism, UpdateAutomatically, AnalyticsEnabled/);
 });
 
 test('a value that carries a bracket is escaped, so the element still ends where it says', () => {
@@ -178,6 +180,7 @@ test('a value that carries a bracket is escaped, so the element still ends where
     LaunchBrowser: 'False',
     ApiKey: 'abababababababababababababababab',
     UpdateMechanism: 'External',
+    UpdateAutomatically: 'False',
     AnalyticsEnabled: 'False',
   });
 

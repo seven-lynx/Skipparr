@@ -187,15 +187,21 @@ upstream.json (authored pin)
   `dataDir`).
 - **`config.xml`**: seeded once with `BindAddress=127.0.0.1`, `Port`, `ApiKey`
   (32 lowercase hex), `LaunchBrowser=False`, `UpdateMechanism=External`,
-  `AnalyticsEnabled=False`. An existing file is read, never rewritten
-  (`app/services/layout.mjs` `seedConfig`).
+  `UpdateAutomatically=False`, `AnalyticsEnabled=False`. An existing file is
+  read, never rewritten (`app/services/layout.mjs` `seedConfig`). The
+  Windows zip rewrites `UpdateMechanism` to `BuiltIn`, so
+  `UpdateAutomatically=False` is the key that keeps each bundled service off
+  its own six-hour update clock.
 - **Ports**: preferred Radarr 7878, Sonarr 8989, Prowlarr 9696; fallback range
   17000-17999 (`app/services/layout.mjs:153-156`). Port choice is written to
   `config.xml` and remembered, so a restart reuses it.
 - **Supervisor**: one process per service; health is the service's own `/ping`
   (expects `{"status":"OK"}`), version and health come from
   `/api/vN/system/status` (v3 on Radarr and Sonarr, v1 on Prowlarr)
-  (`app/services/status.mjs:16`).
+  (`app/services/status.mjs:16`). `GET /api` is read at the startup handshake
+  to record the prefix each service actually advertises (current and
+  deprecated); the selftest report names that `/api` version per row and
+  warns when it differs from the prefix this build calls.
 - **Authored vs derived**: the pin and the plan are authored; `vendor/`,
   `build/`, `THIRD-PARTY-NOTICES.md`, and the badges are derived and
   re-rendered.
@@ -210,11 +216,15 @@ for "nothing moved" in the watcher. Refusals print `refused: <what>` to stderr;
 normal output goes to stdout.
 
 - **`upstream.mjs`** - the pin.
-  - No args: print the pin, one app at a time (exit 0).
+  - No args: print the pin, one app at a time, naming each service's `/api`
+    prefix (exit 0).
   - `--check`: print `ok - 3 pins, generated <date>` and exit 0, or name the
     short field and exit 1.
   - `--watch`: compare the three GitHub feeds to the pin; exit 0 naming what
-    moved, exit 3 when nothing moved, exit 1 on refusal. Reaches the network.
+    moved, exit 3 when nothing moved, exit 1 on refusal. A moved feed whose
+    release is a prerelease or whose Windows asset carries no digest is
+    refused, and a movement across a known `/api` boundary (Sonarr 4 -> 5,
+    `v3` -> `v5`) prints a warning before the pin moves. Reaches the network.
     `UNMOVED = 3` is `scripts/upstream.mjs:228`.
 - **`fetch.mjs [--dir <root>]`** - download, digest-verify, and extract the
   three pinned archives. Default root `vendor/`. Refuses on digest mismatch.
@@ -232,7 +242,8 @@ normal output goes to stdout.
 - **`selftest.mjs [--tree <dir>] [--data <dir>]`** - start the three services
   from a tree, read each version, compare to the manifest. Default tree
   `build/Skipparr`. Exit 0 only when all three equal the pin; 1 on failure or
-  refusal; 2 on usage. Last line on success:
+  refusal; 2 on usage. Each row also names the service's `/api` prefix read
+  from `GET /api`. Last line on success:
   `selftest ok - 3 services, versions equal the pin`.
 - **`release.mjs --publish | --dry-run [--first <version>]`** - the release
   pipeline (six stages). `--dry-run` prints what it would do and writes
@@ -297,7 +308,8 @@ normal output goes to stdout.
   `licenceSha256`, `band` (null means self-contained).
 - **`config.xml`** - seeded shape: `<Config>` with one `<Key>value</Key>` per
   key, in the order BindAddress, Port, LaunchBrowser, ApiKey,
-  UpdateMechanism, AnalyticsEnabled (`app/services/layout.mjs` `configXml`).
+  UpdateMechanism, UpdateAutomatically, AnalyticsEnabled
+  (`app/services/layout.mjs` `configXml`).
 - **`latest.yml`** (update feed) - first fact is `version: 0.0.1`, then a
   `files` list with url, sha512, size (`build/artifacts/latest.yml`).
 - **`THIRD-PARTY-NOTICES.md`** - rendered from the pin: one section per
@@ -336,6 +348,9 @@ Refusals and their meaning (`docs/hand-pin.md` "When it refuses" plus code):
 |---|---|---|
 | `<s>: sha256 <actual> does not match the pin's <expected>` | download is not the pinned bytes (redirect, partial file, wrong asset) | re-read the digest from the release page |
 | `<s>: asset does not name version <v>` | asset and version taken from two releases | use the release's own asset name |
+| `release is a prerelease, and a pin only carries a stable release` | a feed answered a prerelease (for example Sonarr 5 develop) | wait for a stable release; no pin is written |
+| `digest is missing, so the asset was never hashed` | the feed's Windows asset carries no sha256 digest | choose a release whose asset names its digest, or hash the downloaded bytes |
+| `config.xml BindAddress is not loopback 127.0.0.1 (<value>)` | a remembered config would bind wider than loopback | set `BindAddress` to `127.0.0.1` or remove the file |
 | `THIRD-PARTY-NOTICES.md disagrees with the pin from line N` | notices not re-rendered after a pin edit | run `node scripts/notices.mjs` |
 | a selftest row `does not match the pin's <v>` | running service reports a version the pin does not carry | the archive is not the pinned version, or the service updated itself |
 | `config.xml Port <p> is answered by a process that is not this service` | remembered port held by a foreign process | free the port or remove the file |
@@ -357,6 +372,11 @@ refused run's data directory for reading.
   release (and is the only publisher - the builder is told `--publish never`).
 - **Limits**: loopback only (127.0.0.1), Windows x64 only, three services
   fixed in order radarr/sonarr/prowlarr.
+- A bundled service starts with `UpdateAutomatically=False`: the Windows zip
+  resolves its update mechanism to `BuiltIn`, so without that seed its own
+  six-hour check could replace a pinned binary. The pin report names each
+  service's `/api` prefix, and a prerelease or an asset with no digest is
+  refused before it becomes a pin.
 - No code signing for the first release; the release notes say so and Windows
   may warn on first run.
 - The portable zip cannot replace its own files while running; About reports

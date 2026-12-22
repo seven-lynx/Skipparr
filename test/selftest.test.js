@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { API } from '../app/services/status.mjs';
 import { report, runSelftest } from '../scripts/selftest.mjs';
 import { EXECUTABLES, SERVICES } from '../scripts/upstream.mjs';
 
@@ -94,6 +95,7 @@ function served(versions) {
     const service = SERVICES[Number(new URL(url).port) - 7001];
 
     if (url.includes('/ping')) return { status: 200, body: { status: 'OK' } };
+    if (url.includes('/api?')) return { status: 200, body: { current: API[service], deprecated: [] } };
     if (url.includes('/health')) return { status: 200, body: [] };
     if (url.includes('/system/status')) return { status: 200, body: { version: versions[service] } };
 
@@ -120,6 +122,7 @@ test('three versions equal to the pin are a green gate', async (t) => {
   );
   assert.deepEqual(fleetOf.stopped, [...SERVICES], 'every service that started was stopped');
   assert.match(report(rows).join('\n'), /radarr\s+7\.0\.3\.10918\s+matches the pin/);
+  assert.match(report(rows).join('\n'), /radarr\s+7\.0\.3\.10918\s+matches the pin  api v3/);
 });
 
 test('a version that disagrees is a red gate naming the service', async (t) => {
