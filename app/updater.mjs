@@ -203,3 +203,52 @@ export function readOnce({ current, portable = false, read = readUpdate } = {}) 
     },
   };
 }
+
+/**
+ * The installer path: stop every bundled service, then call `updater.quitAndInstall`.
+ *
+ * The NSIS installer replaces the whole installed tree, bundled Radarr, Sonarr and Prowlarr
+ * binaries included, and a running service keeps those files open. So `services` - the
+ * supervisors, or functions that stop them - are all stopped first; if any stop refuses, the
+ * installer is not started at all rather than half-replacing a tree a service still holds.
+ * `updater` is electron-updater's `autoUpdater` (or any object with `quitAndInstall`), handed in
+ * so this module keeps no runtime dependency and the suite drives the order with fakes.
+ */
+export async function installUpdate({ updater, services = [] } = {}) {
+  if (updater === null || typeof updater?.quitAndInstall !== 'function') {
+    throw new UpdaterError('install', 'was given no updater with quitAndInstall');
+  }
+  if (!Array.isArray(services)) {
+    throw new UpdaterError('install', 'was given services that are not a list');
+  }
+
+  const named = [];
+  const stops = services.map((service, index) => {
+    if (typeof service === 'function') {
+      named.push(`service ${index + 1}`);
+      return service;
+    }
+    if (service !== null && typeof service === 'object' && typeof service.stop === 'function') {
+      named.push(service.service ?? `service ${index + 1}`);
+      return () => service.stop();
+    }
+
+    throw new UpdaterError(`service ${index + 1}`, 'has no stop to call');
+  });
+
+  const results = await Promise.allSettled(stops.map((stop) => Promise.resolve().then(() => stop())));
+  const failed = results
+    .map((result, index) => ({ result, name: named[index] }))
+    .filter(({ result }) => result.status === 'rejected');
+
+  if (failed.length > 0) {
+    const problems = failed
+      .map(({ result, name }) => `${name}: ${result.reason?.message ?? result.reason}`)
+      .join('; ');
+    throw new UpdaterError('install', `could not stop every service, so the installer was not started (${problems})`);
+  }
+
+  updater.quitAndInstall();
+
+  return { stopped: stops.length };
+}

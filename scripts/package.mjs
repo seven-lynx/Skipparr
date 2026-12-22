@@ -54,6 +54,30 @@ export const TREE = 'Skipparr';
 export const FEED = 'latest.yml';
 
 /**
+ * The publisher identity electron-updater verifies against an update's Authenticode signer.
+ *
+ * Pinned explicitly rather than inferred from a certificate, because a renewal or a different
+ * certificate whose subject drifted would silently make every installed copy refuse its updates.
+ * Keep this equal to the signer certificate's subject name when a certificate is bought.
+ */
+export const PUBLISHER_NAME = 'seven-lynx';
+
+/** The RFC 3161 time-stamp authority used for Authenticode signatures. */
+export const TIMESTAMP_SERVER = 'http://timestamp.digicert.com';
+
+/**
+ * The signing rules the NSIS build carries into electron-builder: SHA-256 only, one RFC 3161
+ * timestamp, and the explicit publisher the update feed pins. electron-builder signs each
+ * executable and the installer before it writes `latest.yml`, so the manifest names the signed
+ * bytes; never sign or edit an artefact after the feed has been generated.
+ */
+export const SIGNING = Object.freeze({
+  publisherName: PUBLISHER_NAME,
+  signingHashAlgorithms: Object.freeze(['sha256']),
+  rfc3161TimeStampServer: TIMESTAMP_SERVER,
+});
+
+/**
  * The release feed's repository, named once for the builder because nothing else can name it there.
  *
  * The tree that gets packed is a directory with no `.git`, so electron-builder has to be told which
@@ -482,13 +506,23 @@ export function builderConfig(manifest, { tree, out, electronDist = null }) {
       ...(typeof electronDist === 'string' && electronDist !== '' ? { electronDist } : {}),
       // Named rather than inferred, so the update information is written whether or not a token is in
       // the environment; `--publish never` on the command line is what keeps it from being uploaded.
-      publish: [{ provider: 'github', ...FEED_REPO }],
+      // `publisherName` travels into app-update.yml so electron-updater verifies the signer against
+      // the same identity `win.signtoolOptions.publisherName` pins for signing.
+      publish: [{ provider: 'github', ...FEED_REPO, publisherName: PUBLISHER_NAME }],
       win: {
         target: [
           { target: 'nsis', arch: ['x64'] },
           { target: 'zip', arch: ['x64'] },
         ],
         artifactName,
+        verifyUpdateCodeSignature: true,
+        // electron-builder 26 spells windows signing options under `win.signtoolOptions`
+        // (`publisherName` is the explicit publisher pin; the old `win.publisherName` shorthand is
+        // not in v26's schema). NSIS is the only Windows target electron-updater auto-updates.
+        signtoolOptions: {
+          ...SIGNING,
+          signingHashAlgorithms: [...SIGNING.signingHashAlgorithms],
+        },
       },
       nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true },
     },

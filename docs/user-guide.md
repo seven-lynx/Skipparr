@@ -340,6 +340,39 @@ normal output goes to stdout.
   every six hours (`cron: '0 */6 * * *'`) and starts the release job only
   when a feed moved or a `version` input is dispatched.
 
+### Release, signing and installer rules
+
+- **Stay on NSIS.** NSIS is the only Windows target electron-updater supports;
+  MSI and MSIX are not auto-updatable by it, and the portable zip cannot
+  replace itself. The build config targets `nsis` and `zip` for x64 and no
+  other installer format.
+- **Sign the installer before `latest.yml`.** electron-builder signs each
+  executable and the NSIS installer during the target build, before it writes
+  the update manifest. Never sign or edit an installer after `latest.yml` is
+  generated: the feed carries the signed bytes' hash, so post-processing makes
+  the artefact and the manifest disagree.
+- **Set `publisherName` explicitly.** `win.signtoolOptions.publisherName` (the
+  electron-builder 26 spelling of the publisher pin) is set to `seven-lynx`,
+  and the GitHub publish config carries the same `publisherName` into
+  `app-update.yml`. electron-updater refuses an NSIS update whose Authenticode
+  signer does not match that pinned name; keep the certificate subject aligned
+  across renewals.
+- **SHA-256 with an RFC 3161 timestamp.** Signing uses
+  `signingHashAlgorithms: ['sha256']` and
+  `rfc3161TimeStampServer: http://timestamp.digicert.com`, so signatures stay
+  verifiable after the signing certificate expires.
+- **Channels have sharp edges.** `latest` is the stable channel; `beta` users
+  also receive stable releases and `alpha` users receive all three. Setting
+  `autoUpdater.channel` also sets `allowDowngrade = true`; this product
+  publishes to stable only, and any future channel switch must reset
+  `allowDowngrade` to false. A pulled staged rollout needs a higher version,
+  never a lower one.
+- **Stop the servants before `quitAndInstall`.** NSIS replaces the whole tree,
+  including the bundled Radarr, Sonarr and Prowlarr binaries.
+  `app/updater.mjs` `installUpdate` stops all three services first and refuses
+  to call `updater.quitAndInstall()` if any stop fails, so the installer never
+  runs against a service still holding a locked file.
+
 ## 9. Errors and troubleshooting
 
 Refusals and their meaning (`docs/hand-pin.md` "When it refuses" plus code):
