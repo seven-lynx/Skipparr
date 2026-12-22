@@ -155,9 +155,10 @@ function exempt(hit) {
  */
 const SCRATCH = ['.openclaw/', 'node_modules/', 'vendor/', 'build/', '.rundown/', '.clinerules/', '.github/skills/'];
 
-/** The files in `files` that live under a tree this clone keeps for itself. */
+/** The files in `files` that live under a tree this clone keeps for itself. The one tracked
+ *  exception is the Windows installer icon electron-builder reads from `build/icon.ico`. */
 function scratchOf(files) {
-  return files.filter((name) => SCRATCH.some((tree) => name.startsWith(tree)));
+  return files.filter((name) => name !== 'build/icon.ico' && SCRATCH.some((tree) => name.startsWith(tree)));
 }
 
 test('no tracked file holds a credential the pin did not publish', () => {
