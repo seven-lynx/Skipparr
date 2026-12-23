@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="sp-mark-title sp-mark-desc">
+  <title id="sp-mark-title">Skipparr mark</title>
+  <desc id="sp-mark-desc">A right-facing geometric mechanical Skipper Parrot profile on deep charcoal wearing a navy and signal-gold captain bicorne hat with three service pips, an ivory face plate, a hooked gold beak, a cyan optical lens eye, and a crimson collar chevron.</desc>
+  <!-- Rounded Deep Shell Charcoal tile (transparent outside) -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="#101014"/>
+  <!-- Left Nape Feather Plates (Navy #1E293B) -->
+  <path d="M 164 218 L 116 258 L 154 264 L 118 302 L 158 306 L 136 338 L 198 358 L 214 218 Z" fill="#1E293B"/>
+  <!-- Ivory Mechanical Cheek & Head Plate (#F1F5F9) -->
+  <path d="M 196 196 C 236 184, 290 186, 326 208 L 318 314 L 266 372 L 188 338 L 196 248 Z" fill="#F1F5F9"/>
+  <!-- Hooked Parrot Beak: Lower Mandible (#D8A520) & Upper Maxilla (#F5B82E) -->
+  <path d="M 304 268 C 338 268, 366 286, 362 322 C 344 334, 316 332, 296 312 Z" fill="#D8A520"/>
+  <path d="M 318 206 C 378 208, 418 252, 398 330 C 384 294, 356 276, 308 274 Z" fill="#F5B82E"/>
+  <!-- Bionic Optical Eye Socket & Cyan Lens (#38BDF8) -->
+  <circle cx="256" cy="246" r="38" fill="#101014"/>
+  <circle cx="256" cy="246" r="30" fill="none" stroke="#F5B82E" stroke-width="4"/>
+  <circle cx="256" cy="246" r="21" fill="#38BDF8"/>
+  <circle cx="248" cy="238" r="7" fill="#F1F5F9"/>
+  <!-- Crimson Kerchief Collar V-Chevron (#E5534B) -->
+  <polygon points="154,344 268,382 302,348 318,378 262,434 138,368" fill="#E5534B"/>
+  <!-- Captain Bicorne Hat Crown (#1E293B) & Signal Gold Brim (#F5B82E) -->
+  <path d="M 104 212 C 138 192, 184 110, 266 96 C 324 86, 352 134, 388 168 C 332 190, 224 198, 126 226 Z" fill="#1E293B" stroke="#F5B82E" stroke-width="14" stroke-linejoin="round"/>
+  <!-- Three Signal Gold Service Pips on Bicorne Hat (Radarr, Sonarr, Prowlarr) -->
+  <circle cx="268" cy="144" r="7" fill="#F5B82E"/>
+  <circle cx="290" cy="144" r="7" fill="#F5B82E"/>
+  <circle cx="312" cy="144" r="7" fill="#F5B82E"/>
+</svg>
