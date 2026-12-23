@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img" aria-label="Skipparr">
+  <rect x="1" y="1" width="30" height="30" rx="7" fill="#101014"/>
+  <!-- Ivory face plate -->
+  <path d="M 11 12.5 L 20.5 13 L 19.5 20.5 L 16 23.5 L 11 21 Z" fill="#F1F5F9"/>
+  <!-- Hooked gold beak -->
+  <path d="M 19.5 13 C 24 13.2, 26.5 16, 25 21 C 23.8 18.2, 21.8 17.5, 19.2 17.5 Z" fill="#F5B82E"/>
+  <!-- Optical cyan eye -->
+  <circle cx="15.8" cy="15.8" r="2.7" fill="#101014"/>
+  <circle cx="15.8" cy="15.8" r="1.7" fill="#38BDF8"/>
+  <!-- Crimson collar chevron -->
+  <polygon points="9.5,21.5 16.5,24 19.5,22 20.5,24 16,27.5 8.5,23" fill="#E5534B"/>
+  <!-- Navy & gold captain bicorne hat -->
+  <path d="M 6.5 13 C 9 11.5, 12 6.8, 16.8 6 C 20.5 5.4, 22.5 8.2, 24.5 10.5 C 20.8 12, 14 12.5, 8 14 Z" fill="#1E293B" stroke="#F5B82E" stroke-width="1.4" stroke-linejoin="round"/>
+</svg>

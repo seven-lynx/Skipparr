@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="sp-mono-title sp-mono-desc">
+  <title id="sp-mono-title">Skipparr monochrome mark</title>
+  <desc id="sp-mono-desc">Single-ink right-facing Skipper Parrot profile wearing a captain bicorne hat with three service pips, optical eye ring, hooked parrot beak, and collar chevron.</desc>
+  <!-- Captain Bicorne Hat with Three Service Pip Cutouts (evenodd) -->
+  <path fill="currentColor" fill-rule="evenodd" d="
+    M 104 212 C 138 192, 184 110, 266 96 C 324 86, 352 134, 388 168 C 332 190, 224 198, 126 226 Z
+    M 268 136 A 8 8 0 1 0 268 152 A 8 8 0 1 0 268 136 Z
+    M 292 136 A 8 8 0 1 0 292 152 A 8 8 0 1 0 292 136 Z
+    M 316 136 A 8 8 0 1 0 316 152 A 8 8 0 1 0 316 136 Z
+  "/>
+  <!-- Parrot Head & Cheek Plate with Optical Eye Cutout (evenodd) -->
+  <path fill="currentColor" fill-rule="evenodd" d="
+    M 164 232 L 122 262 L 154 268 L 124 302 L 160 308 L 188 336 L 266 368 L 306 322 L 306 208 C 270 196, 214 206, 164 232 Z
+    M 256 208 A 38 38 0 1 0 256 284 A 38 38 0 1 0 256 208 Z
+    M 256 226 A 20 20 0 1 1 256 266 A 20 20 0 1 1 256 226 Z
+  "/>
+  <!-- Hooked Upper & Lower Parrot Beak (separated by clean gap) -->
+  <path d="M 322 210 C 380 212, 418 254, 398 328 C 384 294, 358 274, 322 272 Z" fill="currentColor"/>
+  <path d="M 320 284 C 348 286, 366 298, 362 326 C 344 336, 326 332, 314 316 Z" fill="currentColor"/>
+  <!-- Collar Kerchief V-Chevron -->
+  <polygon points="154,350 268,386 302,354 318,382 262,436 138,372" fill="currentColor"/>
+</svg>
