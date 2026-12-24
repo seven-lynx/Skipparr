@@ -528,7 +528,7 @@ Re-check table: the assertion, and how to re-prove it.
 | Dry-run writes nothing, no network with `--first` | `node scripts/release.mjs --dry-run --first 0.1.0` -> `would release 0.1.0 (the shell says 0.0.1)...` (exit 0) |
 | Usage exit code 2 | `node scripts/runtime.mjs` -> `usage: node scripts/runtime.mjs <exe>...` (exit 2); `node scripts/release.mjs` -> `usage: ...` (exit 2) |
 | `--help` exit 0 | `node scripts/notices.mjs --help` -> usage text (exit 0) |
-| Suite state in this sandbox | `npm test` -> 481 tests, 481 pass with normal Windows TEMP; under the agent TEMP the package-tree rename hits the documented EPERM (see note) |
+| Suite state in this sandbox | `npm test` -> 482 tests, 482 pass with normal Windows TEMP; under the agent TEMP the package-tree rename hits the documented EPERM (see note) |
 
 Note on the one failing test: `npm test` and a re-run of
 `test/package-tree.test.js` both fail with `EPERM: operation not permitted,

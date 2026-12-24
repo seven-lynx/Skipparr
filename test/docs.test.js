@@ -27,3 +27,9 @@ test('SECURITY.md names a private vulnerability reporting route', () => {
     'a route with no address or URL is not a route',
   );
 });
+
+test('CHANGELOG records the published 0.0.1 release', () => {
+  const text = doc('CHANGELOG.md');
+
+  assert.match(text, /^## \[0\.0\.1\] - 2026-12-21$/m, 'the published release has its own dated section');
+});
