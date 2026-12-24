@@ -97,6 +97,11 @@
   /* The first run: the questions the window pushes, one control per question. Nothing is
      prefilled, so a password field is empty until a person types in it. */
   #page section + section { margin-top: 24px; }
+  #settings { max-width: 560px; }
+  #settings label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  #settings .flare-state { color: #9a9aa6; font-variant-numeric: tabular-nums; }
+  #settings .flare-problem { margin: 6px 0 0; color: #e5a1a1; }
+  #settings .flare-problem[hidden] { display: none; }
   #first-run { max-width: 420px; }
   #first-run label { display: block; margin: 0 0 10px; color: #9a9aa6; }
   #first-run input,
@@ -230,6 +235,11 @@
   <main id="page" aria-label="Skipparr">
     <section id="first-run" aria-live="polite" hidden></section>
     <section id="wiring" aria-live="polite"></section>
+    <section id="settings" aria-label="Settings">
+      <label><input type="checkbox" id="flare-toggle"> FlareSolverr</label>
+      <span id="flare-state" data-state="off" class="flare-state">off</span>
+      <p id="flare-problem" class="flare-problem" hidden></p>
+    </section>
     <section id="about"></section>
   </main>
   <!-- The log drawer: the active service's tail and the one restart that service alone. The
@@ -243,6 +253,7 @@
   </div>
   <script type="module">
     import { aboutMarkup } from './about.js';
+    import { flarePane } from './flare.js';
     import { logMarkup } from './logpane.js';
     import { statusEntries, barMarkup } from './status.js';
     import { readAnswers, wizardPane } from './wizard.js';
@@ -253,6 +264,9 @@
     const firstRun = document.getElementById('first-run');
     const wiring = document.getElementById('wiring');
     const about = document.getElementById('about');
+    const flareSwitch = document.getElementById('flare-toggle');
+    const flareState = document.getElementById('flare-state');
+    const flareProblem = document.getElementById('flare-problem');
     const pane = document.getElementById('logpane');
     const toggle = document.getElementById('log-toggle');
 
@@ -292,6 +306,17 @@
       wiring.innerHTML = wiringPane(facts).markup;
     };
 
+    /** Paint the FlareSolverr toggle from the window's snapshot: switch, state word, error line. */
+    window.renderFlare = (snapshot) => {
+      const shown = flarePane(snapshot);
+
+      flareSwitch.checked = shown.enabled;
+      flareState.dataset.state = shown.state;
+      flareState.textContent = shown.label;
+      flareProblem.textContent = shown.problem;
+      flareProblem.hidden = shown.problem === '';
+    };
+
     /**
      * Paint the log drawer from the window's own state.
      *
@@ -314,6 +339,7 @@
     // readback that has not happened.
     window.renderStatus({});
     window.renderAbout({});
+    window.renderFlare({ enabled: false, state: 'off', problem: null });
     window.renderLog({ open: false });
     window.renderWizard({ state: 'answered' });
     window.renderWiring(null);
@@ -334,6 +360,9 @@
 
     // And for what the plan landed: the three services' own answer, read back by the window.
     globalThis.skipparr?.onWiring?.((facts) => window.renderWiring(facts));
+
+    // And for the FlareSolverr toggle: its snapshot arrives as the window changes it.
+    globalThis.skipparr?.onFlare?.((snapshot) => window.renderFlare(snapshot));
 
     /**
      * The form's one button sends the answers as they were typed.
@@ -365,6 +394,11 @@
       // No bridge means this document was opened outside the window: the strip paints and asks
       // nothing, rather than throwing where the user cannot see it.
       globalThis.skipparr?.activate(button.dataset.tab);
+    });
+
+    // The FlareSolverr toggle asks for the state it is not in; the window answers on onFlare.
+    flareSwitch.addEventListener('change', () => {
+      globalThis.skipparr?.setFlare?.(flareSwitch.checked);
     });
 
     // The drawer's toggle asks for the state it is not in; the window answers with the state it

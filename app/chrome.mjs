@@ -83,6 +83,12 @@ export const WIZARD_ANSWER_CHANNEL = 'skipparr:wizard-answer';
  */
 export const WIRING_CHANNEL = 'skipparr:wiring';
 
+/** The channel the FlareSolverr toggle's state arrives on: enabled plus off/installing/running/error. */
+export const FLARE_CHANNEL = 'skipparr:flare';
+
+/** The one channel our page may switch FlareSolverr on or off on: a boolean, and nothing else. */
+export const FLARE_TOGGLE_CHANNEL = 'skipparr:flare-toggle';
+
 /** The one name the preload exposes to our page, and no service view is given it. */
 export const BRIDGE_NAME = 'skipparr';
 
