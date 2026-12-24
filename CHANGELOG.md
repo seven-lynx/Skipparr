@@ -4,6 +4,19 @@ Notable changes to Skipparr, newest first.
 
 ## [Unreleased]
 
+### Added
+
+- **Optional FlareSolverr service with an in-app toggle.** FlareSolverr 3.5.2 is pinned in
+  `app/services/flaresolverr.json`; switching it on in the window installs the verified
+  `flaresolverr_windows_x64.zip` under `%LOCALAPPDATA%\Skipparr\data\flaresolverr`, starts it
+  on 8191, and registers the Prowlarr `FlareSolverr` indexer proxy. Switching it off stops it and
+  removes the proxy; a failed install shows the error and leaves the toggle off. Proved by
+  `npm test`.
+- **Status strip moved to the top with four LEDs.** The strip above the tab strip shows Radarr,
+  Sonarr, Prowlarr and FlareSolverr with green ok, amber warn and red error/down states (no
+  answer counts as down), FlareSolverr dim while its toggle is off, and a version per slot.
+  Proved by `npm test`.
+
 ### Changed
 
 - **Windows installers are unsigned.** The SignPath Foundation application was rejected on
