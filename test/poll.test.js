@@ -159,12 +159,33 @@ test('an argument that cannot answer is refused before any service is asked', as
   await assert.rejects(() => pollServices({ services: rows, ping, status: 'ask it' }), PollError);
   await assert.rejects(
     () => pollServices({ services: [...rows, { service: 'lidarr', port: 7004 }], ping, status }),
-    /service is not one of radarr, sonarr, prowlarr \(lidarr\)/,
+    /service is not one of radarr, sonarr, prowlarr, flaresolverr \(lidarr\)/,
     'a name the API table has no prefix for is a caller bug, not a slot reading unknown',
   );
 
   assert.deepEqual(pinged, [], 'a refusal costs no socket');
   assert.deepEqual(asked, []);
+});
+
+test('FlareSolverr is polled on its root with no key and keeps its own version', async () => {
+  const asked = [];
+  const reports = await pollServices({
+    services: [{ service: 'flaresolverr', port: 8191, apiKey: null, state: 'running' }],
+    ping: async (ask) => {
+      asked.push(['ping', ask.service]);
+      return { status: 'OK', port: ask.port, version: '3.5.2' };
+    },
+    status: async (ask) => {
+      asked.push(['status', ask.service, ask.apiKey, ask.api]);
+      return { version: '3.5.2', health: [] };
+    },
+  });
+
+  assert.deepEqual(reports, { flaresolverr: { version: '3.5.2', health: [] } });
+  assert.deepEqual(asked, [
+    ['ping', 'flaresolverr'],
+    ['status', 'flaresolverr', null, null],
+  ]);
 });
 
 test('main polls the services it started and hands the reports to our own page', () => {

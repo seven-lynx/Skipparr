@@ -24,14 +24,19 @@ import { createSupervisor } from './services/supervisor.mjs';
  * the notices. A boot that imported the pin would name a path the shipped app cannot reach.
  */
 
-/** The three services a launch starts, in the order the pin names them. */
-export const SERVICES = ['radarr', 'sonarr', 'prowlarr'];
+/** The three required services, and the optional fourth a launch walks in the same order. */
+export const REQUIRED = ['radarr', 'sonarr', 'prowlarr'];
+
+export const OPTIONAL = ['flaresolverr'];
+
+export const SERVICES = [...REQUIRED, ...OPTIONAL];
 
 /** The executable each service's own directory carries, spelled as its maintainers spell it. */
 export const EXECUTABLES = Object.freeze({
   radarr: 'Radarr.exe',
   sonarr: 'Sonarr.exe',
   prowlarr: 'Prowlarr.exe',
+  flaresolverr: 'flaresolverr.exe',
 });
 
 /** Loopback, never a name: the probe asks this machine and only this machine. */
@@ -124,9 +129,11 @@ export async function boot({
   probe,
   prepare = prepareService,
   supervisor = createSupervisor,
-  ping = ({ port }) => loopbackPing({ port }),
+  ping = ({ port, service = null }) => loopbackPing({ port, service }),
   register = () => {},
   exists = existsSync,
+  optional = [],
+  ensure = null,
 } = {}) {
   if (typeof tree !== 'string' || tree === '') {
     throw new BootError('boot', 'was given no tree to start a service from');
@@ -149,12 +156,23 @@ export async function boot({
   if (typeof register !== 'function') {
     throw new BootError('boot', 'was given a register that is not a function');
   }
+  if (ensure !== null && typeof ensure !== 'function') {
+    throw new BootError('boot', 'was given an ensure that is not a function');
+  }
+  if (!Array.isArray(optional)) {
+    throw new BootError('boot', 'was given an optional list that is not a list');
+  }
 
   const services = [];
   const ports = {};
+  for (const service of SERVICES) ports[service] = PREFERRED[service];
 
   for (const service of SERVICES) {
-    const exe = join(tree, service, EXECUTABLES[service]);
+    if (OPTIONAL.includes(service) && !optional.includes(service)) continue;
+
+    const exe = OPTIONAL.includes(service)
+      ? join(root, 'data', service, EXECUTABLES[service])
+      : join(tree, service, EXECUTABLES[service]);
     const row = {
       service,
       exe,
@@ -172,8 +190,19 @@ export async function boot({
     // A tab still points where the user expects it to, even when nothing was prepared there.
     ports[service] = PREFERRED[service];
 
+    if (OPTIONAL.includes(service) && ensure !== null) {
+      try {
+        await ensure({ service, root, tree });
+      } catch (error) {
+        row.problem = words(error);
+        continue;
+      }
+    }
+
     if (exists(exe) === false) {
-      row.problem = `the tree holds no ${service}/${EXECUTABLES[service]}`;
+      row.problem = OPTIONAL.includes(service)
+        ? `the app data root holds no data/${service}/${EXECUTABLES[service]}`
+        : `the tree holds no ${service}/${EXECUTABLES[service]}`;
       continue;
     }
 
@@ -201,7 +230,7 @@ export async function boot({
       exe,
       dir: prepared.dir,
       port: prepared.port,
-      ping: (port) => ping({ port }),
+      ping: (port) => ping({ port, service }),
     });
 
     register(started);

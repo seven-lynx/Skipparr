@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { SERVICES } from '../app/boot.mjs';
+import { REQUIRED as SERVICES } from '../app/boot.mjs';
 import { SelftestError, readPinned, report, rowFor, runAppSelftest } from '../app/selftest.mjs';
 
 /**

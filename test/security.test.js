@@ -269,7 +269,7 @@ test('our chrome loads no URL that is not ours', () => {
   }
 
   const tabs = tabsFor(PREFERRED);
-  assert.equal(tabs.length, 3, 'the three services are the whole window');
+  assert.equal(tabs.length, 4, 'the three required services and the optional fourth are the whole window');
 
   for (const tab of tabs) {
     assert.equal(isAllowedUrl(tab.url), true, `${tab.id} loads a loopback URL and no other`);

@@ -21,7 +21,7 @@ import { join } from 'node:path';
  */
 
 /** The three services this product owns, and the only names a path may be built from. */
-const SERVICES = ['radarr', 'sonarr', 'prowlarr'];
+const SERVICES = ['radarr', 'sonarr', 'prowlarr', 'flaresolverr'];
 
 /** Loopback, never `*`: nothing here is meant to answer from another machine. */
 const BIND = '127.0.0.1';
@@ -161,9 +161,10 @@ export function seedConfig({ dir, port, apiKey: key, bind = BIND, random = rando
  * The port each service asks for by default, in the order a user expects to find them.
  *
  * Not a constant we invented: 7878, 8989 and 9696 are the ports the three projects listen on,
- * so a user with a browser bookmark or a firewall rule already knows where to look.
+ * and 8191 is FlareSolverr's own default, so a user with a browser bookmark or a firewall rule
+ * already knows where to look.
  */
-export const PREFERRED = { radarr: 7878, sonarr: 8989, prowlarr: 9696 };
+export const PREFERRED = { radarr: 7878, sonarr: 8989, prowlarr: 9696, flaresolverr: 8191 };
 
 /** Where a port goes when the preferred one is somebody else's: a range that is ours. */
 export const PORT_RANGE = { from: 17000, to: 17999 };
@@ -243,6 +244,16 @@ export async function allocatePort({ service, probe, remembered = null }) {
  */
 export async function prepareService({ service, root, probe, bind = BIND, random = randomBytes }) {
   const dir = dataDir(root, service);
+
+  // FlareSolverr has no config.xml: its data directory is its install directory and its port
+  // is allocated without a file to remember one in.
+  if (service === 'flaresolverr') {
+    const { port, attach } = await allocatePort({ service, probe });
+    mkdirSync(dir, { recursive: true });
+
+    return { service, dir, port, attach, config: null, created: false, apiKey: null };
+  }
+
   const existing = readConfig(dir);
 
   let remembered = null;

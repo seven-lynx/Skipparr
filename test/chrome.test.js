@@ -60,6 +60,7 @@ test('the strip is Skipparr and then one button per service, in tab order', () =
     { id: 'radarr', label: 'Radarr' },
     { id: 'sonarr', label: 'Sonarr' },
     { id: 'prowlarr', label: 'Prowlarr' },
+    { id: 'flaresolverr', label: 'FlareSolverr' },
   ]);
   assert.equal(stripTabs()[0].id, CHROME_TAB, 'Skipparr is the way back, so it is first');
 });
@@ -135,7 +136,7 @@ test('a tab the strip does not carry is refused before either collaborator runs'
 
   assert.throws(
     () => chrome.activate('lidarr'),
-    /tab is not one of skipparr, radarr, sonarr, prowlarr \(lidarr\)/,
+    /tab is not one of skipparr, radarr, sonarr, prowlarr, flaresolverr \(lidarr\)/,
   );
   assert.deepEqual(presented, []);
   assert.deepEqual(hidden, []);

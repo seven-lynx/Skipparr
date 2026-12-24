@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { SERVICES, boot as startLaunch, probePort } from './boot.mjs';
+import { REQUIRED, boot as startLaunch, probePort } from './boot.mjs';
 import { API, apiInfo, systemStatus } from './services/status.mjs';
 
 /**
@@ -107,7 +107,7 @@ export function readPinned(tree, { read = readFileSync } = {}) {
   }
 
   const pinned = {};
-  for (const service of SERVICES) {
+  for (const service of REQUIRED) {
     const version = apps[service]?.version;
     if (typeof version !== 'string' || version.trim() === '') {
       throw new SelftestError(`${MANIFEST}: ${service}`, 'names no version, so a running one cannot be compared');

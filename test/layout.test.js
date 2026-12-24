@@ -110,10 +110,11 @@ test('the data directory is under one root per service, and only a known service
 
   assert.equal(dataDir(base, 'radarr'), join(base, 'data', 'radarr'));
   assert.equal(dataDir(base, 'prowlarr'), join(base, 'data', 'prowlarr'));
+  assert.equal(dataDir(base, 'flaresolverr'), join(base, 'data', 'flaresolverr'));
 
   assert.throws(() => dataDir(base, '../etc'), (error) => {
     assert.ok(error instanceof LayoutError);
-    assert.match(error.message, /service is not one of radarr, sonarr, prowlarr \(\.\.\/etc\)/);
+    assert.match(error.message, /service is not one of radarr, sonarr, prowlarr, flaresolverr \(\.\.\/etc\)/);
     return true;
   });
   assert.throws(() => dataDir('', 'radarr'), /data directory was given no root to sit under/);

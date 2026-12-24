@@ -35,6 +35,9 @@ export class SupervisorError extends Error {
   }
 }
 
+/** The services whose process is launched without a `/data=` switch. */
+const NO_DATA_ARGUMENT = new Set(['flaresolverr']);
+
 /**
  * The argument that moves a Servarr service's data directory.
  *
@@ -42,7 +45,8 @@ export class SupervisorError extends Error {
  * takes it as `/data=<dir>` on Windows - measured against the pinned build, which wrote its
  * `config.xml` into the directory this argument named and left `%APPDATA%\Radarr` untouched. So
  * the directory the layout hands over is the one the service reads and writes, and a service
- * started here cannot reach a user's own install.
+ * started here cannot reach a user's own install. FlareSolverr has no such switch and reads no
+ * config file, so its directory is the working directory instead.
  */
 export function dataArgument(dir) {
   return `/data=${dir}`;
@@ -246,8 +250,9 @@ export function createSupervisor({
     const life = { error: null, exit: null };
 
     try {
-      child = spawn(exe, [...args, dataArgument(dir)], {
-        cwd: dirname(exe),
+      const immediate = NO_DATA_ARGUMENT.has(service);
+      child = spawn(exe, immediate ? [...args] : [...args, dataArgument(dir)], {
+        cwd: immediate ? dir : dirname(exe),
         windowsHide: true,
         // A pipe on stdin, never `ignore`: the helper reads it to notice a hard-killed shell.
         stdio: ['pipe', 'pipe', 'pipe'],
