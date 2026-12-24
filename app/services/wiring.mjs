@@ -998,3 +998,214 @@ export async function provisionProwlarrApps({
 
   return { apps };
 }
+
+/** The name the one Prowlarr FlareSolverr indexer proxy carries, so a re-run recognises it. */
+export const FLARESOLVERR_PROXY = 'FlareSolverr';
+
+/** The implementation and config contract Prowlarr's own schema names for FlareSolverr. */
+const FLARESOLVERR_IMPLEMENTATION = 'FlareSolverr';
+const FLARESOLVERR_CONFIG = 'FlareSolverrSettings';
+
+/** The loopback URL FlareSolverr answers on, with the trailing slash Prowlarr expects. */
+export function flaresolverrUrl(port) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new WiringError('flaresolverr proxy', `was given no usable FlareSolverr port (${port})`);
+  }
+
+  return `${baseUrl(port)}/`;
+}
+
+/** One field's value in a proxy resource, matched by name without regard to case. */
+function proxyField(fields, name) {
+  const entry = (Array.isArray(fields) ? fields : []).find(
+    (field) => String(field?.name ?? '').toLowerCase() === name.toLowerCase(),
+  );
+
+  return entry?.value;
+}
+
+/** A URL without its trailing slash, so a proxy Prowlarr normalised still matches the port. */
+function sameProxyUrl(left, right) {
+  return String(left ?? '').replace(/\/+$/, '') === String(right ?? '').replace(/\/+$/, '');
+}
+
+/** The Prowlarr HTTP client for the one indexer-proxy endpoint, using the module's own call shape. */
+function prowlarrProxyApi({ root, ports, http, prowlarrUrl }) {
+  if (typeof root !== 'string' || root === '') {
+    throw new WiringError('prowlarr indexer proxies', 'was given no root to read config.xml from');
+  }
+  if (!Number.isInteger(ports?.prowlarr) || ports.prowlarr < 1 || ports.prowlarr > 65535) {
+    throw new WiringError('prowlarr indexer proxies', `was given no usable Prowlarr port (${ports?.prowlarr})`);
+  }
+
+  const key = serviceKey(root, 'prowlarr');
+  const at = prowlarrUrl ?? baseUrl(ports.prowlarr);
+  const ask = (method, path, body, where) =>
+    call(http, {
+      baseUrl: at,
+      api: PROWLARR_API,
+      apiKey: key,
+      method,
+      path,
+      body,
+      where,
+    });
+
+  return { ask };
+}
+
+/** The proxies Prowlarr currently holds, refused when the answer is not a list. */
+async function indexerProxies(ask, where = 'prowlarr indexer proxies') {
+  const body = await ask('GET', '/indexerproxy', undefined, where);
+  if (!Array.isArray(body)) {
+    throw new WiringError(where, `did not answer a list (${JSON.stringify(body)})`);
+  }
+
+  return body;
+}
+
+/**
+ * Registers the FlareSolverr indexer proxy in Prowlarr, pointing at the running loopback URL.
+ *
+ * The proxy prototype comes from Prowlarr's own schema - the same way a download client contract
+ * does - so this product never invents field names; the host field is set to the port the
+ * supervisor actually started. A proxy already carrying that URL is left alone; one with a stale
+ * URL is updated in place by id. The list is read back so a dropped or stale entry is a refusal.
+ */
+export async function provisionFlaresolverrProxy({
+  root,
+  ports = DEFAULT_PORTS,
+  http = HTTP,
+  port,
+  prowlarrUrl = null,
+} = {}) {
+  const host = flaresolverrUrl(port);
+  const { ask } = prowlarrProxyApi({ root, ports, http, prowlarrUrl });
+  const existing = await indexerProxies(ask);
+  const found = existing.find((proxy) => proxy?.name === FLARESOLVERR_PROXY);
+
+  let created = false;
+  let updated = false;
+  let id = found?.id ?? null;
+
+  if (found === undefined) {
+    const schema = await ask('GET', '/indexerproxy/schema', undefined, 'prowlarr indexer proxy schema');
+    if (!Array.isArray(schema)) {
+      throw new WiringError(
+        'prowlarr indexer proxy schema',
+        `did not answer a list (${JSON.stringify(schema)})`,
+      );
+    }
+
+    const entry = schema.find(
+      (candidate) =>
+        candidate?.implementation === FLARESOLVERR_IMPLEMENTATION &&
+        candidate?.configContract === FLARESOLVERR_CONFIG,
+    );
+    if (entry === undefined) {
+      throw new WiringError(
+        'prowlarr indexer proxy schema',
+        `has no ${FLARESOLVERR_IMPLEMENTATION} (${FLARESOLVERR_CONFIG}) contract`,
+      );
+    }
+
+    const fields = (Array.isArray(entry.fields) ? entry.fields : []).map((field) => ({ ...field }));
+    setField(fields, 'host', host);
+
+    const body = {
+      ...entry,
+      name: FLARESOLVERR_PROXY,
+      implementation: FLARESOLVERR_IMPLEMENTATION,
+      configContract: FLARESOLVERR_CONFIG,
+      fields,
+      tags: [],
+    };
+    delete body.id;
+
+    const made = await ask('POST', '/indexerproxy', body, 'prowlarr indexer proxies');
+    created = true;
+    id = made?.id ?? id;
+  } else if (!sameProxyUrl(proxyField(found.fields, 'host'), host)) {
+    const fields = (Array.isArray(found.fields) ? found.fields : []).map((field) => ({ ...field }));
+    setField(fields, 'host', host);
+
+    const changed = await ask(
+      'PUT',
+      `/indexerproxy/${found.id}`,
+      { ...found, name: FLARESOLVERR_PROXY, fields },
+      'prowlarr indexer proxies',
+    );
+    updated = true;
+    id = changed?.id ?? id;
+  }
+
+  const readback = await indexerProxies(ask, 'prowlarr indexer proxies readback');
+  const confirmed = readback.find((proxy) => proxy?.name === FLARESOLVERR_PROXY);
+  if (confirmed === undefined) {
+    throw new WiringError('prowlarr indexer proxy', 'was not in the list after provisioning');
+  }
+  if (!sameProxyUrl(proxyField(confirmed.fields, 'host'), host)) {
+    throw new WiringError(
+      'prowlarr indexer proxy',
+      `points at ${JSON.stringify(proxyField(confirmed.fields, 'host'))} instead of ${host}`,
+    );
+  }
+
+  return { name: FLARESOLVERR_PROXY, host, id: confirmed.id ?? id, created, updated };
+}
+
+/**
+ * Removes the FlareSolverr indexer proxy Prowlarr holds, by id, keeping any other proxy.
+ *
+ * A re-read proves the entry is gone; a Prowlarr that still lists it is a refusal, so an off toggle
+ * does not leave a stale proxy behind. Removal is idempotent: no matching entry is zero removed.
+ */
+export async function removeFlaresolverrProxy({
+  root,
+  ports = DEFAULT_PORTS,
+  http = HTTP,
+  prowlarrUrl = null,
+} = {}) {
+  const { ask } = prowlarrProxyApi({ root, ports, http, prowlarrUrl });
+  const existing = await indexerProxies(ask);
+  const matches = existing.filter((proxy) => proxy?.name === FLARESOLVERR_PROXY);
+  const ids = [];
+
+  for (const proxy of matches) {
+    await ask('DELETE', `/indexerproxy/${proxy.id}`, undefined, 'prowlarr indexer proxies');
+    if (proxy.id !== undefined && proxy.id !== null) ids.push(proxy.id);
+  }
+
+  const readback = await indexerProxies(ask, 'prowlarr indexer proxies readback');
+  if (readback.some((proxy) => proxy?.name === FLARESOLVERR_PROXY)) {
+    throw new WiringError('prowlarr indexer proxy', 'was still listed after removal');
+  }
+
+  return { name: FLARESOLVERR_PROXY, removed: ids.length, ids };
+}
+
+/**
+ * The one call the window makes: add when the toggle is on, remove when it is off.
+ *
+ * A Prowlarr that is not ready is reported as `{ ok: false, problem }` rather than thrown, so a
+ * toggle or a quit still finishes while the window's log names why the proxy is not synced.
+ */
+export async function syncFlaresolverrProxy({ enabled, ...rest } = {}) {
+  if (typeof enabled !== 'boolean') {
+    throw new WiringError('flaresolverr proxy', `was given ${JSON.stringify(enabled)} instead of true or false`);
+  }
+
+  const action = enabled ? 'add' : 'remove';
+
+  try {
+    if (enabled) {
+      return { ok: true, action, problem: null, ...(await provisionFlaresolverrProxy(rest)) };
+    }
+
+    return { ok: true, action, problem: null, ...(await removeFlaresolverrProxy(rest)) };
+  } catch (error) {
+    if (!(error instanceof WiringError)) throw error;
+
+    return { ok: false, action, problem: error.message };
+  }
+}

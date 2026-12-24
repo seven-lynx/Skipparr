@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -43,7 +43,7 @@ test('a free preferred port is the port, and the service is ours to start', asyn
 });
 
 test('each service asks for the port its own project listens on', async () => {
-  assert.deepEqual(PREFERRED, { radarr: 7878, sonarr: 8989, prowlarr: 9696 });
+  assert.deepEqual(PREFERRED, { radarr: 7878, sonarr: 8989, prowlarr: 9696, flaresolverr: 8191 });
 
   for (const [service, port] of Object.entries(PREFERRED)) {
     const { probe } = probeFrom();
@@ -171,6 +171,19 @@ test('a config whose port is not a port is refused before any spawn', async (t) 
     prepareService({ service: 'radarr', root: base, probe: probeFrom().probe }),
     /config\.xml Port \(soon\) is not a port this product can use/,
   );
+});
+
+test('a FlareSolverr prepare allocates 8191 and writes no config.xml', async (t) => {
+  const base = root(t);
+
+  const prepared = await prepareService({ service: 'flaresolverr', root: base, probe: probeFrom().probe });
+
+  assert.equal(prepared.port, 8191);
+  assert.equal(prepared.dir, join(base, 'data', 'flaresolverr'));
+  assert.equal(prepared.config, null);
+  assert.equal(prepared.apiKey, null);
+  assert.equal(existsSync(join(prepared.dir, 'config.xml')), false, 'no config file to seed or read');
+  assert.equal(readConfig(prepared.dir), null);
 });
 
 test('a remembered config that binds anything but loopback is refused before any spawn', async (t) => {

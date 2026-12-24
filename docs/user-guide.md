@@ -2,9 +2,10 @@
 
 Skipparr bundles three media automation servers (Radarr, Sonarr, Prowlarr) into
 one Windows desktop app with a single installer, a first-run wizard that wires
-the three together, and an automatic update pipeline. This guide covers the
-released desktop app and the command-line scripts a developer or agent runs in
-the repository.
+the three together, and an automatic update pipeline. It can also download and
+run FlareSolverr as an optional fourth service when its toggle is switched on.
+This guide covers the released desktop app and the command-line scripts a
+developer or agent runs in the repository.
 
 Every assertion in this guide traces to a source file (`path:line`) or to a
 command run in the checkout (output quoted). Anything that could not be proved
@@ -47,7 +48,7 @@ and republishes Skipparr whenever any of the three upstreams ships a release
   access, or any bind address other than loopback; no Linux or macOS (Windows
   x64 only); no code signing (the SignPath Foundation application was rejected
   on 2026-12-22, so Windows installers are unsigned); no plugin system or extra
-  settings.
+  settings beyond the FlareSolverr toggle.
 - **License.** GPL-3.0-only (`package.json` `"license": "GPL-3.0-only"`). It
   redistributes three GPL-3.0 programs unmodified; each release carries each
   program's own license file plus `THIRD-PARTY-NOTICES.md` naming repository,
@@ -71,6 +72,11 @@ and republishes Skipparr whenever any of the three upstreams ships a release
   lets you choose the directory (`scripts/package.mjs` sets
   `nsis: { oneClick: false, perMachine: false,
   allowToChangeInstallationDirectory: true }`; `docs/plan.md` Decisions).
+- FlareSolverr is optional and off by default. Switching it on in the window's
+  Settings section downloads the pinned v3.5.2 `flaresolverr_windows_x64.zip`
+  (378,135,875 bytes), checks its sha256, and unpacks `flaresolverr.exe` under
+  `%LOCALAPPDATA%\Skipparr\data\flaresolverr`; it needs network once for that
+  download and nothing on a later launch once installed.
 
 **Developer (build from a clone):**
 
@@ -144,8 +150,10 @@ would publish these notes:
 **End user quick start.** Run the installer (or unzip the portable zip),
 launch Skipparr, answer the three first-run questions (media root, download
 client kind, download client URL and credentials). The window opens on
-Skipparr's own page with one button per service across the top, the status bar
-along the bottom, and the three services starting behind it (`app/main.mjs`).
+Skipparr's own page with the status strip across the top - four LEDs for
+Radarr, Sonarr, Prowlarr and FlareSolverr, above the tab strip - the bottom
+bar carrying the Log control, and the three bundled services starting behind
+it (`app/main.mjs`).
 
 ## 4. Concepts and data model
 
@@ -167,10 +175,13 @@ upstream.json (authored pin)
 %LOCALAPPDATA%\Skipparr\data\<service>\  (each service's own config.xml + SQLite)
 ```
 
-- **Pin** (`upstream.json`): the only place an upstream version lives. Three
-  entries (radarr, sonarr, prowlarr), each with `repo`, `version`, `asset`,
-  `sha256`, `commit`, plus a `generated` date (`scripts/upstream.mjs` header,
-  `docs/hand-pin.md`).
+- **Pin** (`upstream.json`): the only place a bundled upstream version lives.
+  Three entries (radarr, sonarr, prowlarr), each with `repo`, `version`,
+  `asset`, `sha256`, `commit`, plus a `generated` date (`scripts/upstream.mjs`
+  header, `docs/hand-pin.md`). FlareSolverr's own pin lives beside its
+  installer in `app/services/flaresolverr.json` (v3.5.2,
+  `flaresolverr_windows_x64.zip`, sha256) and is never in `upstream.json`, so
+  the release pipeline still carries exactly the three bundled programs.
 - **Vendor** (`vendor/`): extracted upstream binaries. Gitignored, rebuilt from
   the pin, never committed. `vendor/<service>/<Service>.exe` is the layout
   every later phase reads (`scripts/fetch.mjs`; `.gitignore`).
@@ -181,11 +192,23 @@ upstream.json (authored pin)
   notices, manifest. Produced by `package.mjs`, consumed by the builder.
 - **State file** `%LOCALAPPDATA%\Skipparr\skipparr.json`: holds Skipparr's own
   few facts: `wizardDone`, `wizardPlan` (media root + client kind + URL, never
-  credentials), `startAtLogin` (`app/lifecycle.mjs` `STATE_FILE`;
-  `app/wizard.mjs`).
-- **Service data** `%LOCALAPPDATA%\Skipparr\data\<service>\`: each service owns
-  its `config.xml` and SQLite databases there (`app/services/layout.mjs`
-  `dataDir`).
+  credentials), `startAtLogin`, and `flaresolverrEnabled` (off by default)
+  (`app/lifecycle.mjs` `STATE_FILE`; `app/wizard.mjs`; `app/settings.mjs`).
+- **Service data** `%LOCALAPPDATA%\Skipparr\data\<service>\`: each bundled
+  service owns its `config.xml` and SQLite databases there
+  (`app/services/layout.mjs` `dataDir`). FlareSolverr's directory is
+  `data\flaresolverr\`, where its pinned `flaresolverr.exe` is unpacked; it
+  reads no `config.xml`.
+- **Optional FlareSolverr**: the toggle writes `flaresolverrEnabled` to
+  `skipparr.json`; turning it on runs `ensureInstall` (`app/services/flaresolverr.mjs`)
+  and starts the binary through the same supervisor on preferred port 8191
+  (17000-17999 fallback), then registers a Prowlarr indexer proxy named
+  `FlareSolverr` pointing at `http://127.0.0.1:<port>/`
+  (`app/services/wiring.mjs`). Turning it off or quitting removes that proxy
+  and stops the process. A failed install shows the error, stops anything
+  started, and leaves the toggle off. Its status probe is a GET of
+  `http://127.0.0.1:<port>/` expecting `{"msg":"FlareSolverr is ready!",
+  "version":...}` instead of `/ping` or `/api/vN/system/status`.
 - **`config.xml`**: seeded once with `BindAddress=127.0.0.1`, `Port`, `ApiKey`
   (32 lowercase hex), `LaunchBrowser=False`, `UpdateMechanism=External`,
   `UpdateAutomatically=False`, `AnalyticsEnabled=False`. An existing file is
@@ -193,16 +216,20 @@ upstream.json (authored pin)
   Windows zip rewrites `UpdateMechanism` to `BuiltIn`, so
   `UpdateAutomatically=False` is the key that keeps each bundled service off
   its own six-hour update clock.
-- **Ports**: preferred Radarr 7878, Sonarr 8989, Prowlarr 9696; fallback range
-  17000-17999 (`app/services/layout.mjs:153-156`). Port choice is written to
-  `config.xml` and remembered, so a restart reuses it.
-- **Supervisor**: one process per service; health is the service's own `/ping`
-  (expects `{"status":"OK"}`), version and health come from
+- **Ports**: preferred Radarr 7878, Sonarr 8989, Prowlarr 9696 and
+  FlareSolverr 8191; fallback range 17000-17999
+  (`app/services/layout.mjs:167-170`). Port choice is written to `config.xml`
+  and remembered, so a restart reuses it; FlareSolverr has no config file, so
+  its port is allocated fresh and remembered only while it runs.
+- **Supervisor**: one process per service; health is the service's own
+  `/ping` (expects `{"status":"OK"}`), version and health come from
   `/api/vN/system/status` (v3 on Radarr and Sonarr, v1 on Prowlarr)
   (`app/services/status.mjs:16`). `GET /api` is read at the startup handshake
   to record the prefix each service actually advertises (current and
   deprecated); the selftest report names that `/api` version per row and
-  warns when it differs from the prefix this build calls.
+  warns when it differs from the prefix this build calls. FlareSolverr is the
+  one exception: its root URL answers both readiness and version, and it is
+  started with no `/data=` switch and no config file.
 - **Authored vs derived**: the pin and the plan are authored; `vendor/`,
   `build/`, `THIRD-PARTY-NOTICES.md`, and the badges are derived and
   re-rendered.
@@ -274,13 +301,16 @@ normal output goes to stdout.
 
 ## 6. Configuration and environment
 
-- **`upstream.json`** - the pin; single source of truth for upstream versions.
-  Only three things write it: the watcher, the hand-pin procedure, and tests
-  (`docs/plan.md` "The pin").
+- **`upstream.json`** - the pin for the three bundled services; single source
+  of truth for their upstream versions. Only three things write it: the
+  watcher, the hand-pin procedure, and tests (`docs/plan.md` "The pin").
+  FlareSolverr's pin is `app/services/flaresolverr.json`, kept out of this file
+  so the release pipeline and its notices stay on the three bundled programs.
 - **`package.json`** - Skipparr's own version (0.0.1), `main`
   (`app/main.mjs`), pinned electron devDependency.
 - **`skipparr.json`** under `%LOCALAPPDATA%\Skipparr` - wizard done fact,
-  saved plan (no credentials), start-at-login.
+  saved plan (no credentials), start-at-login, and `flaresolverrEnabled`
+  (off by default; written by the Settings toggle).
 - **Per-service `config.xml`** - seeded loopback bind, port, API key.
 - **Environment variables**: `GITHUB_TOKEN` (feed watcher and
   `gh release create`; read only in `scripts/upstream.mjs` `feedClient` and
@@ -315,6 +345,12 @@ normal output goes to stdout.
   `files` list with url, sha512, size (`build/artifacts/latest.yml`).
 - **`THIRD-PARTY-NOTICES.md`** - rendered from the pin: one section per
   program with repository, version, source commit, Windows archive, license.
+- **`flaresolverr.json`** (`app/services/flaresolverr.json`) - the optional
+  service's own pin: `repo` (`FlareSolverr/FlareSolverr`), `version` (`3.5.2`),
+  `asset` (`flaresolverr_windows_x64.zip`), `size` (`378135875`), and `sha256`
+  (64 lowercase hex). The installer derives the GitHub release URL from those
+  fields; the archive is unpacked with a single top-level directory stripped,
+  and a digest mismatch refuses before the install directory is created.
 - **`docs/platforms.json`** - badge entry with `progress {closed,total}` and a
   `platforms` array (`scripts/badges.mjs`).
 
@@ -326,10 +362,20 @@ normal output goes to stdout.
   client (`app/services/wiring.mjs` `PROVISION_ORDER`). The wiring screen
   reads all three back and names any piece outstanding.
 - **Daily loop**: launch Skipparr (single instance), click a tab to see that
-  service, watch the status bar (three health dots + versions, repainted every
-  5 s per `app/main.mjs:127` `POLL_MS = 5_000`), open the log drawer for a
-  misbehaving service, use Restart for one service alone, close to tray to
-  keep services running.
+  service, and read the status strip fixed across the top above the tab strip:
+  four LEDs for Radarr, Sonarr, Prowlarr and FlareSolverr, one version slot per
+  service, repainted every 5 s (`app/main.mjs:130` `POLL_MS = 5_000`). A
+  green LED is ok, amber is a warning, and red is an error or a service that
+  did not answer (no answer counts as down); FlareSolverr's LED is dim while
+  its toggle is off. Open the log drawer for a misbehaving service, use
+  Restart for one service alone, close to tray to keep services running.
+- **FlareSolverr toggle**: the Settings section of Skipparr's own page carries
+  one checkbox, off by default. Switching it on installs the pinned
+  FlareSolverr v3.5.2 (sha256 checked) into `data\flaresolverr`, starts it on
+  8191, and registers the Prowlarr indexer proxy `FlareSolverr` at
+  `http://127.0.0.1:8191/` so indexers behind a Cloudflare wall can use it.
+  Switching it off stops it and removes that proxy; a failed install shows the
+  error state and leaves the toggle off; the choice survives a restart.
 - **Update check**: the About panel reads `latest.yml` once per launch and
   reports available / current / cannot / unreadable (`app/updater.mjs`).
 - **Recovery (pin by hand)**: follow `docs/hand-pin.md`. Edit one app's five
@@ -410,8 +456,9 @@ refused run's data directory for reading.
   `build/`; `notices.mjs` rewrites `THIRD-PARTY-NOTICES.md`;
   `release.mjs --publish` commits, pushes, tags, and publishes a GitHub
   release (and is the only publisher - the builder is told `--publish never`).
-- **Limits**: loopback only (127.0.0.1), Windows x64 only, three services
-  fixed in order radarr/sonarr/prowlarr.
+- **Limits**: loopback only (127.0.0.1), Windows x64 only, three bundled
+  services fixed in order radarr/sonarr/prowlarr plus optional FlareSolverr
+  (off by default, started only when its toggle is on).
 - A bundled service starts with `UpdateAutomatically=False`: the Windows zip
   resolves its update mechanism to `BuiltIn`, so without that seed its own
   six-hour check could replace a pinned binary. The pin report names each
@@ -465,11 +512,13 @@ Re-check table: the assertion, and how to re-prove it.
 | License GPL-3.0-only | `package.json` `"license": "GPL-3.0-only"` |
 | Node floor 22 | `package.json` `"engines": {"node": ">=22"}`; `node --version` -> `v24.24.0` |
 | Three services, order | `scripts/upstream.mjs:15` `SERVICES = ['radarr','sonarr','prowlarr']` |
-| Preferred ports | `app/services/layout.mjs:153` `7878/8989/9696` |
-| Fallback port range | `app/services/layout.mjs:156` `17000-17999` |
-| Watcher unmoved exit 3 | `scripts/upstream.mjs:228` `UNMOVED = 3` |
+| Preferred ports | `app/services/layout.mjs:167` `7878/8989/9696/8191` |
+| Fallback port range | `app/services/layout.mjs:170` `17000-17999` |
+| Watcher unmoved exit 3 | `scripts/upstream.mjs:236` `UNMOVED = 3` |
 | API prefixes v3/v3/v1 | `app/services/status.mjs:16` `API = {radarr:'v3',sonarr:'v3',prowlarr:'v1'}` |
-| Status poll 5 s | `app/main.mjs:127` `POLL_MS = 5_000` |
+| Four status slots | `app/renderer/status.js` `SERVICES = [radarr, sonarr, prowlarr, flaresolverr]` |
+| FlareSolverr pin | `app/services/flaresolverr.json` version `3.5.2`, sha256 `309abd7c...7eda7a7` |
+| Status poll 5 s | `app/main.mjs:130` `POLL_MS = 5_000` |
 | State file name | `app/lifecycle.mjs:20` `STATE_FILE = 'skipparr.json'` |
 | Log tail 200 lines | `app/logs.mjs:20` `TAIL_LINES = 200` |
 | Gate timeout 15 min | `scripts/release.mjs:442` `GATE_TIMEOUT_MS = 15*60*1000` |
@@ -479,7 +528,7 @@ Re-check table: the assertion, and how to re-prove it.
 | Dry-run writes nothing, no network with `--first` | `node scripts/release.mjs --dry-run --first 0.1.0` -> `would release 0.1.0 (the shell says 0.0.1)...` (exit 0) |
 | Usage exit code 2 | `node scripts/runtime.mjs` -> `usage: node scripts/runtime.mjs <exe>...` (exit 2); `node scripts/release.mjs` -> `usage: ...` (exit 2) |
 | `--help` exit 0 | `node scripts/notices.mjs --help` -> usage text (exit 0) |
-| Suite state in this sandbox | `npm test` -> 426 tests, 425 pass, 1 fail (EPERM directory rename under the agent TEMP; see note) |
+| Suite state in this sandbox | `npm test` -> 480 tests, 480 pass with normal Windows TEMP; under the agent TEMP the package-tree rename hits the documented EPERM (see note) |
 
 Note on the one failing test: `npm test` and a re-run of
 `test/package-tree.test.js` both fail with `EPERM: operation not permitted,

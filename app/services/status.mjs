@@ -15,6 +15,12 @@
 /** The API prefix each service answers on, measured from its own `/api` routes. */
 export const API = { radarr: 'v3', sonarr: 'v3', prowlarr: 'v1' };
 
+/** Every service the status surface reads, in strip order; FlareSolverr is the optional fourth. */
+export const SERVICES = ['radarr', 'sonarr', 'prowlarr', 'flaresolverr'];
+
+/** FlareSolverr has no config file and no versioned API prefix: its root URL answers everything. */
+export const FLARESOLVERR = 'flaresolverr';
+
 const PREFIXES = [...new Set(Object.values(API))];
 
 /** Named after the call that failed, and one shape for all of them: a refusal is not a blank. */
@@ -77,10 +83,36 @@ async function ask(get, url, where) {
 }
 
 /**
+/** One GET of FlareSolverr's root, which carries both its readiness and its own version. */
+async function flaresolverrReady(get, port) {
+  const url = `${baseUrl(port)}/`;
+  const body = await ask(get, url, FLARESOLVERR);
+
+  if (body === null || typeof body !== 'object' || body.msg !== 'FlareSolverr is ready!') {
+    throw new StatusError(FLARESOLVERR, `did not answer ready (${JSON.stringify(body)})`, { url });
+  }
+  const version = body.version;
+  if (typeof version !== 'string' || version.trim() === '') {
+    throw new StatusError(FLARESOLVERR, `carries no version (${JSON.stringify(body)})`, { url });
+  }
+
+  return { version: version.trim(), url };
+}
+
+/**
  * Whether the service is listening: its own `/ping`, which answers `{"status":"OK"}` without a
  * key. This is the check a start waits on, so it answers `OK` or it throws - never `maybe`.
+ *
+ * FlareSolverr's root URL is its health check: the ready message and the version ride one body,
+ * and no key or prefix is asked of it.
  */
-export async function ping({ port, get = GET }) {
+export async function ping({ port, service = null, get = GET }) {
+  if (service === FLARESOLVERR) {
+    const { version } = await flaresolverrReady(get, port);
+
+    return { status: 'OK', port, version };
+  }
+
   const body = await ask(get, `${baseUrl(port)}/ping`, 'ping');
 
   if (body === null || typeof body !== 'object' || body.status !== 'OK') {
@@ -141,7 +173,14 @@ function issuesOf(body, url) {
  * A status body without a version is a refusal rather than an empty string: the shell shows
  * this number, and a blank there is the white tab this phase exists to avoid.
  */
-export async function systemStatus({ port, apiKey, api, get = GET }) {
+export async function systemStatus({ port, apiKey, api, service = null, get = GET }) {
+  if (service === FLARESOLVERR) {
+    const { version } = await flaresolverrReady(get, port);
+
+    // FlareSolverr reports no issue list of its own: an empty list is the whole health answer.
+    return { version, health: [] };
+  }
+
   if (!PREFIXES.includes(api)) {
     throw new StatusError('api', `is not one of ${PREFIXES.join(', ')} (${api})`);
   }

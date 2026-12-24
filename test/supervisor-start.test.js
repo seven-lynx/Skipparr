@@ -200,6 +200,28 @@ test('starting a service that is already running is the same process, not a seco
   assert.equal(again.state, 'running');
 });
 
+test('FlareSolverr starts with no data argument in its own directory, and stops', async () => {
+  const dir = join('data', 'flaresolverr');
+  const exe = join(dir, 'flaresolverr.exe');
+  const { supervisor, calls, children, killed } = subject({ service: 'flaresolverr', exe, dir });
+
+  const status = await supervisor.start();
+
+  assert.equal(calls[0].exe, exe);
+  assert.deepEqual(calls[0].args, [], 'FlareSolverr takes no /data= switch');
+  assert.equal(calls[0].options.cwd, dir, 'its own directory is the working directory');
+  assert.equal(status.state, 'running');
+
+  const stopping = supervisor.stop();
+  await Promise.resolve();
+  await Promise.resolve();
+  children[0].emit('exit', 0, null);
+  const stopped = await stopping;
+
+  assert.equal(stopped.state, 'stopped');
+  assert.deepEqual(killed, [4000]);
+});
+
 test('a supervisor without an exe or a directory refuses rather than spawning one', () => {
   assert.throws(
     () => createSupervisor({ dir: DIR, port: PORT, ping: async () => {} }),

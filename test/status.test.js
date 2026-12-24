@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { API, StatusError, apiInfo, baseUrl, ping, systemStatus } from '../app/services/status.mjs';
+import { API, SERVICES, StatusError, apiInfo, baseUrl, ping, systemStatus } from '../app/services/status.mjs';
 
 /**
  * The bodies below are the ones the pinned Radarr actually answered on 2026-12-12, cut down to
@@ -37,7 +37,11 @@ function statusRoutes(api, { status, health }) {
   };
 }
 
-test('the ping a start waits on is the service\'s own, asked on loopback', async () => {
+test('the status surface lists the three services and the optional fourth', () => {
+  assert.deepEqual(SERVICES, ['radarr', 'sonarr', 'prowlarr', 'flaresolverr']);
+});
+
+test("the ping a start waits on is the service's own, asked on loopback", async () => {
   const { get, asked } = canned({ [`${BASE}/ping`]: { status: 200, body: { status: 'OK' } } });
 
   const answered = await ping({ port: PORT, get });
@@ -172,6 +176,62 @@ test('a service that is not listening is the same error shape as a bad key', asy
     assert.ok(error instanceof StatusError);
     assert.match(error.message, /^ping could not be reached \(ECONNREFUSED\)$/);
     assert.equal(error.url, `${BASE}/ping`);
+    return true;
+  });
+});
+
+test('FlareSolverr is pinged on its root URL and answers ready with its version', async () => {
+  const { get, asked } = canned({
+    [`${BASE}/`]: {
+      status: 200,
+      body: { msg: 'FlareSolverr is ready!', version: '3.5.2' },
+    },
+  });
+
+  const answered = await ping({ port: PORT, service: 'flaresolverr', get });
+
+  assert.deepEqual(answered, { status: 'OK', port: PORT, version: '3.5.2' });
+  assert.deepEqual(asked, [`${BASE}/`], 'no /ping and no key: the root is its whole health answer');
+});
+
+test('a FlareSolverr status carries its version and an empty health list from the root', async () => {
+  const { get, asked } = canned({
+    [`${BASE}/`]: {
+      status: 200,
+      body: { msg: 'FlareSolverr is ready!', version: '3.5.2' },
+    },
+  });
+
+  const status = await systemStatus({ port: PORT, service: 'flaresolverr', api: null, apiKey: null, get });
+
+  assert.deepEqual(status, { version: '3.5.2', health: [] });
+  assert.deepEqual(asked, [`${BASE}/`]);
+});
+
+test('a FlareSolverr body that is not ready or carries no version is refused', async () => {
+  for (const body of [
+    { msg: 'Starting', version: '3.5.2' },
+    { msg: 'FlareSolverr is ready!' },
+    { msg: 'FlareSolverr is ready!', version: '   ' },
+  ]) {
+    const { get } = canned({ [`${BASE}/`]: { status: 200, body } });
+    await assert.rejects(ping({ port: PORT, service: 'flaresolverr', get }), (error) => {
+      assert.ok(error instanceof StatusError);
+      assert.equal(error.where, 'flaresolverr');
+      return true;
+    });
+  }
+});
+
+test('a FlareSolverr that is not listening is the same error shape as a closed Servarr port', async () => {
+  const get = async () => {
+    throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8191'), { code: 'ECONNREFUSED' });
+  };
+
+  await assert.rejects(ping({ port: PORT, service: 'flaresolverr', get }), (error) => {
+    assert.ok(error instanceof StatusError);
+    assert.match(error.message, /^flaresolverr could not be reached \(ECONNREFUSED\)$/);
+    assert.equal(error.url, `${BASE}/`);
     return true;
   });
 });

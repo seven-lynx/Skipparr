@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
-import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, LOG_CHANNEL, LOG_HEIGHT, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, WIRING_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
+import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, FLARE_CHANNEL, FLARE_TOGGLE_CHANNEL, LOG_CHANNEL, LOG_HEIGHT, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, WIRING_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
@@ -25,8 +25,13 @@ import {
 } from './policy.mjs';
 import { workingSetBytes } from './memory.mjs';
 import { report, runAppSelftest } from './selftest.mjs';
+import { createFlareToggle } from './settings.mjs';
+import { EXECUTABLE as FLARESOLVERR_EXE, ensureInstall } from './services/flaresolverr.mjs';
+import { prepareService } from './services/layout.mjs';
 import { pollServices } from './services/poll.mjs';
-import { provisionFromPlan, readWiringBack } from './services/wiring.mjs';
+import { ping as statusPing } from './services/status.mjs';
+import { createSupervisor } from './services/supervisor.mjs';
+import { provisionFromPlan, readWiringBack, syncFlaresolverrProxy } from './services/wiring.mjs';
 import { createTabHost } from './tabs.mjs';
 import { isPortable, readOnce } from './updater.mjs';
 import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
@@ -115,9 +120,6 @@ const CHROME_PRELOAD = fileURLToPath(new URL('./preload.cjs', import.meta.url));
  */
 const running = [];
 
-/** The quit path's one stop: whatever a launch registered, stopped together. */
-const stopRunning = () => Promise.all(running.map((service) => service.stop()));
-
 /**
  * How often the bar is repainted from the three services, in milliseconds.
  *
@@ -137,6 +139,11 @@ const stopPolling = () => {
 };
 
 /** Stops every service and then quits; installed for the tray and for an OS shutdown alike. */
+const stopRunning = async () => {
+  await removeFlareProxy();
+  await Promise.all(running.map((service) => service.stop()));
+};
+
 const quitPath = createQuitPath({ app, services: [stopRunning, stopPolling] });
 quitPath.install();
 
@@ -163,6 +170,15 @@ let tray = null;
  * for nothing, and the next one after the launch is what presents a view.
  */
 let chrome = null;
+
+/** The FlareSolverr toggle controller, or `null` before the app is ready. */
+let flareToggle = null;
+
+/** The supervisor this launch started for FlareSolverr, while it runs. */
+let flareSupervisor = null;
+
+/** The port FlareSolverr was started on, so the status poll reads the port it is running on. */
+let flarePort = null;
 
 /**
  * Whether the log drawer is open. The window owns this rather than the page: the page asks, and
@@ -344,11 +360,13 @@ function openPage(window) {
   if (isFirstRun(state)) {
     window.webContents.send(WIZARD_CHANNEL, { state: 'ask', questions: QUESTIONS });
     window.webContents.send(WIRING_CHANNEL, null);
+    pushFlare(window);
 
     return;
   }
 
   window.webContents.send(WIZARD_CHANNEL, { state: 'answered' });
+  pushFlare(window);
 
   // The first run's answers are what the readback is compared against, and the state file kept
   // the two facts a comparison needs - the media root and the client's kind - without the
@@ -418,6 +436,80 @@ function createAppTray() {
   return tray;
 }
 
+/** Removes the Prowlarr FlareSolverr proxy when there is a Prowlarr to ask; a refusal is logged. */
+async function removeFlareProxy() {
+  try {
+    const launched = launch === null ? null : await launch;
+    if (!launched?.ports?.prowlarr) return;
+
+    const result = await syncFlaresolverrProxy({ enabled: false, root: ROOT, ports: launched.ports });
+    if (!result.ok) console.error(`flaresolverr proxy: ${result.problem}`);
+  } catch (error) {
+    console.error(`flaresolverr proxy: ${error.message}`);
+  }
+}
+
+/**
+ * Starts FlareSolverr alone: its directory and port come from the layout, and its supervisor is
+ * the one the bundled services use. It is registered for the quit path like the rest.
+ */
+async function startFlare() {
+  if (flareSupervisor !== null) return flareSupervisor.status();
+
+  const prepared = await prepareService({ service: 'flaresolverr', root: ROOT, probe: probePort });
+  flarePort = prepared.port;
+  const supervisor = createSupervisor({
+    service: 'flaresolverr',
+    exe: join(prepared.dir, FLARESOLVERR_EXE),
+    dir: prepared.dir,
+    port: prepared.port,
+    ping: (port) => statusPing({ port, service: 'flaresolverr' }),
+  });
+
+  flareSupervisor = supervisor;
+  running.push(supervisor);
+  await supervisor.start();
+
+  try {
+    const launched = launch === null ? null : await launch;
+    if (launched?.ports?.prowlarr) {
+      const result = await syncFlaresolverrProxy({
+        enabled: true,
+        root: ROOT,
+        ports: launched.ports,
+        port: prepared.port,
+      });
+      if (!result.ok) console.error(`flaresolverr proxy: ${result.problem}`);
+    }
+  } catch (error) {
+    console.error(`flaresolverr proxy: ${error.message}`);
+  }
+
+  return supervisor.status();
+}
+
+/** Stops FlareSolverr, removes its Prowlarr proxy first, and takes it off the quit path. */
+async function stopFlare() {
+  const supervisor = flareSupervisor;
+  flareSupervisor = null;
+  flarePort = null;
+
+  if (supervisor !== null) {
+    const at = running.indexOf(supervisor);
+    if (at !== -1) running.splice(at, 1);
+  }
+
+  await removeFlareProxy();
+
+  if (supervisor !== null) await supervisor.stop();
+}
+
+/** Pushes the toggle's snapshot to our own page. */
+function pushFlare(window) {
+  if (window === null || window.isDestroyed() || flareToggle === null) return;
+  window.webContents.send(FLARE_CHANNEL, flareToggle.snapshot());
+}
+
 /**
  * Starts the three services behind a window that is already up.
  *
@@ -439,6 +531,11 @@ async function startServices(window) {
     // refuses; the tabs are what presents a service, not what makes it readable.
     startPolling(window, launched.services);
     chrome = attachTabs(window, launched.ports);
+
+    // A remembered on is installed and started after the three are up; off starts nothing.
+    if (flareToggle !== null) {
+      void flareToggle.resume().catch((error) => console.error(`flaresolverr: ${error.message}`));
+    }
 
     return launched;
   } catch (error) {
@@ -486,6 +583,20 @@ async function runPlan(window, plan) {
  */
 async function pushStatus(window, services) {
   const reports = await pollServices({ services });
+
+  // FlareSolverr's slot is dim while its toggle is off; when on, its own report decides the LED,
+  // and a service that did not answer is null - down, never green.
+  const flare = flareToggle === null ? null : flareToggle.snapshot();
+  if (flare === null || flare.enabled !== true) {
+    reports.flaresolverr = { enabled: false };
+  } else if (flare.state !== 'running' || flarePort === null) {
+    reports.flaresolverr = null;
+  } else {
+    const flareReports = await pollServices({
+      services: [{ service: 'flaresolverr', port: flarePort, apiKey: null }],
+    });
+    reports.flaresolverr = flareReports.flaresolverr;
+  }
 
   if (window.isDestroyed()) return;
 
@@ -689,6 +800,23 @@ if (process.argv.includes(SELFTEST)) {
     applyStartAtLogin({ root: ROOT, app });
     serveChrome();
 
+    try {
+      flareToggle = createFlareToggle({
+        root: ROOT,
+        ensure: () => ensureInstall({ root: ROOT, log: (line) => console.log(line) }),
+        start: startFlare,
+        stop: stopFlare,
+        onChange: (snapshot) => {
+          if (mainWindow !== null && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send(FLARE_CHANNEL, snapshot);
+          }
+        },
+        log: (line) => console.log(line),
+      });
+    } catch (error) {
+      console.error(`flaresolverr: ${error.message}`);
+    }
+
     // The strip's one request: a tab id, from our own page and nowhere else. A service view has
     // no preload and cannot send one, and the sender check says so rather than trusting it.
     ipcMain.on(ACTIVATE_CHANNEL, (event, id) => {
@@ -732,6 +860,15 @@ if (process.argv.includes(SELFTEST)) {
       logOpen = open === true;
       relayout();
       pushLog(target);
+    });
+
+    // The FlareSolverr toggle: only a boolean arrives, and the controller decides what to install,
+    // start or stop before answering on the flare channel.
+    ipcMain.on(FLARE_TOGGLE_CHANNEL, (event, enabled) => {
+      const target = mainWindow;
+      if (target === null || event.sender !== target.webContents || flareToggle === null) return;
+
+      void flareToggle.set(enabled === true).catch((error) => console.error(`flaresolverr: ${error.message}`));
     });
 
     // The first run's answers, from our own page and nowhere else. The state machine is what

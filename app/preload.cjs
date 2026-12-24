@@ -91,4 +91,17 @@ contextBridge.exposeInMainWorld('skipparr', {
 
     ipcRenderer.on('skipparr:wiring', (_event, facts) => handler(facts));
   },
+
+  /**
+   * Hear the FlareSolverr toggle: whether it is enabled and which of off, installing, running or
+   * error it is in. One message per change, on the same fixed channel rule as the rest.
+   */
+  onFlare: (handler) => {
+    if (typeof handler !== 'function') return;
+
+    ipcRenderer.on('skipparr:flare', (_event, snapshot) => handler(snapshot));
+  },
+
+  /** Ask the window to switch FlareSolverr on or off; the window decides and answers on onFlare. */
+  setFlare: (enabled) => ipcRenderer.send('skipparr:flare-toggle', enabled === true),
 });

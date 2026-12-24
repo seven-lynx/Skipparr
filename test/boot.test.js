@@ -24,7 +24,7 @@ const ORDER = ['radarr', 'sonarr', 'prowlarr'];
 const EXECUTABLES = { radarr: 'Radarr.exe', sonarr: 'Sonarr.exe', prowlarr: 'Prowlarr.exe' };
 
 /** The port the layout gives each service in these tests, before anything is allocated. */
-const PORT = { radarr: 7001, sonarr: 7002, prowlarr: 7003 };
+const PORT = { radarr: 7001, sonarr: 7002, prowlarr: 7003, flaresolverr: 8191 };
 
 /** A directory under the OS temp that the test deletes when it ends. */
 function scratch(t, prefix) {
@@ -284,6 +284,52 @@ test('a launch with no tree, no root or no probe is refused before anything star
 
   assert.deepEqual(laid.asked, [], 'nothing was prepared');
   assert.deepEqual(fleetOf.built, [], 'nothing was started');
+});
+
+test('the optional FlareSolverr is ensured, prepared and started only when asked for', async (t) => {
+  const dir = tree(t);
+  const root = scratch(t, 'root');
+  mkdirSync(join(root, 'data', 'flaresolverr'), { recursive: true });
+  writeFileSync(join(root, 'data', 'flaresolverr', 'flaresolverr.exe'), 'x');
+  const trace = [];
+  const fleetOf = fleet({ trace });
+  const laid = layout();
+
+  const launched = await boot({
+    tree: dir,
+    root,
+    probe: free,
+    optional: ['flaresolverr'],
+    ensure: async ({ service, root: at }) => {
+      trace.push(`ensure:${service}:${at === root}`);
+    },
+    prepare: laid.prepare,
+    supervisor: fleetOf.supervisor,
+    register: (supervisor) => trace.push(`register:${supervisor.service}`),
+  });
+
+  assert.deepEqual(laid.asked.map((entry) => entry.service), ['radarr', 'sonarr', 'prowlarr', 'flaresolverr']);
+  assert.deepEqual(
+    fleetOf.built.map((entry) => entry.exe),
+    [
+      ...ORDER.map((service) => join(dir, service, EXECUTABLES[service])),
+      join(root, 'data', 'flaresolverr', 'flaresolverr.exe'),
+    ],
+    'the optional fourth starts from the app data root, not the vendor tree',
+  );
+  assert.deepEqual(launched.services.map((row) => row.state), ['running', 'running', 'running', 'running']);
+  assert.equal(launched.ports.flaresolverr, 8191);
+  assert.deepEqual(trace, [
+    'register:radarr',
+    'start:radarr',
+    'register:sonarr',
+    'start:sonarr',
+    'register:prowlarr',
+    'start:prowlarr',
+    'ensure:flaresolverr:true',
+    'register:flaresolverr',
+    'start:flaresolverr',
+  ]);
 });
 
 test('boot never imports Electron, so a launch needs no display', () => {

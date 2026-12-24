@@ -155,7 +155,7 @@ test('a restart asks one supervisor, and the other service keeps its status and 
 
   const views = [];
   const host = createTabHost({
-    ports: { radarr: 7878, sonarr: 8989, prowlarr: 9696 },
+    ports: { radarr: 7878, sonarr: 8989, prowlarr: 9696, flaresolverr: 8191 },
     createView(tab) {
       const view = { tab: tab.id };
       views.push(view);

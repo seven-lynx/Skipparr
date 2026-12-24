@@ -1,4 +1,4 @@
-import { API, ping as statusPing, systemStatus } from './status.mjs';
+import { API, SERVICES, ping as statusPing, systemStatus } from './status.mjs';
 
 /**
  * One read of the three services, in the shape the bar renders.
@@ -45,7 +45,7 @@ async function report(row, { ping, status }) {
   if (!usable(row.port)) return null;
 
   try {
-    await ping({ port: row.port });
+    await ping({ port: row.port, service: row.service });
   } catch {
     return null;
   }
@@ -54,7 +54,8 @@ async function report(row, { ping, status }) {
     const { version, health } = await status({
       port: row.port,
       apiKey: row.apiKey ?? null,
-      api: API[row.service],
+      api: API[row.service] ?? null,
+      service: row.service,
     });
 
     return { version, health };
@@ -88,11 +89,11 @@ export async function pollServices({
 
   const unknown = services
     .map((row) => row?.service)
-    .filter((service) => !Object.hasOwn(API, service));
+    .filter((service) => !SERVICES.includes(service));
   if (unknown.length > 0) {
     throw new PollError(
       'service',
-      `is not one of ${Object.keys(API).join(', ')} (${unknown.map(String).join(', ')})`,
+      `is not one of ${SERVICES.join(', ')} (${unknown.map(String).join(', ')})`,
     );
   }
 

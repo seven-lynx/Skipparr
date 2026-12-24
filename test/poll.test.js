@@ -133,20 +133,20 @@ test('a service the launch never prepared is null without a socket being opened'
   assert.deepEqual(asked.map((call) => call.service), ['radarr', 'prowlarr']);
 });
 
-test("the bar paints the poll's silent service unknown rather than green", async () => {
+test("the strip paints the poll's silent service down rather than green", async () => {
   const rows = prepared();
   const { ping, status } = fleet(rows, { silent: ['sonarr'] });
 
   const entries = statusEntries(await pollServices({ services: rows, ping, status }));
   const silent = entries.find((entry) => entry.id === 'sonarr');
 
-  assert.equal(silent.dot, UNKNOWN, 'a service that did not answer is not a green dot');
+  assert.equal(silent.dot, 'error', 'a service that did not answer is down, never a green dot');
   assert.equal(silent.version, UNKNOWN);
   assert.equal(silent.label, 'Sonarr', 'the slot is still named');
-  assert.deepEqual(entries.map((entry) => entry.dot), ['ok', UNKNOWN, 'ok']);
+  assert.deepEqual(entries.map((entry) => entry.dot), ['ok', 'error', 'ok', 'error']);
   assert.deepEqual(
     entries.map((entry) => entry.version),
-    ['7.0.3.10918', UNKNOWN, '1.35.4.2490'],
+    ['7.0.3.10918', UNKNOWN, '1.35.4.2490', UNKNOWN],
   );
 });
 
@@ -159,12 +159,33 @@ test('an argument that cannot answer is refused before any service is asked', as
   await assert.rejects(() => pollServices({ services: rows, ping, status: 'ask it' }), PollError);
   await assert.rejects(
     () => pollServices({ services: [...rows, { service: 'lidarr', port: 7004 }], ping, status }),
-    /service is not one of radarr, sonarr, prowlarr \(lidarr\)/,
+    /service is not one of radarr, sonarr, prowlarr, flaresolverr \(lidarr\)/,
     'a name the API table has no prefix for is a caller bug, not a slot reading unknown',
   );
 
   assert.deepEqual(pinged, [], 'a refusal costs no socket');
   assert.deepEqual(asked, []);
+});
+
+test('FlareSolverr is polled on its root with no key and keeps its own version', async () => {
+  const asked = [];
+  const reports = await pollServices({
+    services: [{ service: 'flaresolverr', port: 8191, apiKey: null, state: 'running' }],
+    ping: async (ask) => {
+      asked.push(['ping', ask.service]);
+      return { status: 'OK', port: ask.port, version: '3.5.2' };
+    },
+    status: async (ask) => {
+      asked.push(['status', ask.service, ask.apiKey, ask.api]);
+      return { version: '3.5.2', health: [] };
+    },
+  });
+
+  assert.deepEqual(reports, { flaresolverr: { version: '3.5.2', health: [] } });
+  assert.deepEqual(asked, [
+    ['ping', 'flaresolverr'],
+    ['status', 'flaresolverr', null, null],
+  ]);
 });
 
 test('main polls the services it started and hands the reports to our own page', () => {

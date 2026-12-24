@@ -11,7 +11,7 @@ import { TabsError, createTabHost, partitionFor, tabsFor } from '../app/tabs.mjs
  */
 
 /** The ports the layout records when the preferred ones are free. */
-const PORTS = { radarr: 7878, sonarr: 8989, prowlarr: 9696 };
+const PORTS = { radarr: 7878, sonarr: 8989, prowlarr: 9696, flaresolverr: 8191 };
 
 /** A constructor that records every view it builds and never touches Electron. */
 function fakeViews() {
@@ -28,13 +28,14 @@ function fakeViews() {
   };
 }
 
-test('three tabs resolve to three loopback URLs from the ports the layout recorded', () => {
-  const tabs = tabsFor({ prowlarr: 9696, radarr: 7878, sonarr: 8989 });
+test('four tabs resolve to four loopback URLs from the ports the layout recorded', () => {
+  const tabs = tabsFor({ prowlarr: 9696, radarr: 7878, sonarr: 8989, flaresolverr: 8191 });
 
   assert.deepEqual(tabs, [
     { id: 'radarr', label: 'Radarr', url: 'http://127.0.0.1:7878', partition: 'persist:radarr' },
     { id: 'sonarr', label: 'Sonarr', url: 'http://127.0.0.1:8989', partition: 'persist:sonarr' },
     { id: 'prowlarr', label: 'Prowlarr', url: 'http://127.0.0.1:9696', partition: 'persist:prowlarr' },
+    { id: 'flaresolverr', label: 'FlareSolverr', url: 'http://127.0.0.1:8191', partition: 'persist:flaresolverr' },
   ]);
   assert.deepEqual(
     tabs.map((tab) => tab.url),
@@ -47,14 +48,14 @@ test('each tab has its own persistent session partition, so cookies on 127.0.0.1
   const tabs = tabsFor(PORTS);
   const partitions = tabs.map((tab) => tab.partition);
 
-  assert.deepEqual(partitions, ['persist:radarr', 'persist:sonarr', 'persist:prowlarr']);
+  assert.deepEqual(partitions, ['persist:radarr', 'persist:sonarr', 'persist:prowlarr', 'persist:flaresolverr']);
   assert.equal(new Set(partitions).size, tabs.length, 'no two services share a jar');
   assert.equal(partitionFor('radarr'), 'persist:radarr');
   assert.notEqual(partitionFor('radarr'), partitionFor('sonarr'));
 });
 
 test('a port the layout moved, including one recorded as text, is that service\'s URL', () => {
-  const tabs = tabsFor({ radarr: 17001, sonarr: '17990', prowlarr: 9696 });
+  const tabs = tabsFor({ radarr: 17001, sonarr: '17990', prowlarr: 9696, flaresolverr: 8191 });
 
   assert.equal(tabs[0].url, 'http://127.0.0.1:17001');
   assert.equal(tabs[1].url, 'http://127.0.0.1:17990');
@@ -108,7 +109,7 @@ test('an unknown tab is refused and does not build a view', () => {
   const { created, createView } = fakeViews();
   const host = createTabHost({ ports: PORTS, createView });
 
-  assert.throws(() => host.activate('lidarr'), /tab is not one of radarr, sonarr, prowlarr \(lidarr\)/);
+  assert.throws(() => host.activate('lidarr'), /tab is not one of radarr, sonarr, prowlarr, flaresolverr \(lidarr\)/);
   assert.deepEqual(created, []);
   assert.equal(host.active(), null);
 });

@@ -10,11 +10,12 @@
  * opens a window; the main process hands Electron's `WebContentsView` when the window is real.
  */
 
-/** The strip, in the order a user expects to find the three services. */
+/** The strip, in the order a user expects to find the services; FlareSolverr is the optional fourth. */
 export const TABS = [
   { id: 'radarr', label: 'Radarr' },
   { id: 'sonarr', label: 'Sonarr' },
   { id: 'prowlarr', label: 'Prowlarr' },
+  { id: 'flaresolverr', label: 'FlareSolverr' },
 ];
 
 /** Loopback, never a name that could resolve off this machine. */
