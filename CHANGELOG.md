@@ -23,3 +23,11 @@ Notable changes to Skipparr, newest first.
   2026-12-22, so no SignPath certificate or signing job is used. `README.md` and
   `docs/user-guide.md` now state that Windows installers are unsigned and SmartScreen may
   show **More info** and **Run anyway**. Proved by `npm test`.
+
+## [0.0.1] - 2026-12-21
+
+### Added
+
+- **First public release.** The NSIS installer and portable zip bundle Radarr 7.1.2.11103,
+  Sonarr 4.0.20.3014 and Prowlarr 3.2.1.5871 unmodified, with the one-window shell, the
+  first-run wizard, the wiring and the release pipeline. The 0.0.1 build is unsigned.

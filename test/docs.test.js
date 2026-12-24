@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+/**
+ * The user-facing documents' claims that a test can hold: the security route is private
+ * and named, the changelog carries the published release, and the README points at the
+ * release and support pages rather than a stale no-release line. The reader takes the file
+ * from this checkout, so a doc that drifts from the code goes red here.
+ */
+function doc(name) {
+  return readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
+}
+
+test('SECURITY.md names a private vulnerability reporting route', () => {
+  const text = doc('SECURITY.md');
+
+  assert.match(text, /Do not open a public issue/, 'a security report is not a public issue');
+  assert.match(
+    text,
+    /security\/advisories\/new|Report a vulnerability/,
+    'a private channel is named, not a nameless maintainer',
+  );
+  assert.doesNotMatch(
+    text,
+    /Report it directly to the\s+maintainer instead/,
+    'a route with no address or URL is not a route',
+  );
+});
+
+test('CHANGELOG records the published 0.0.1 release', () => {
+  const text = doc('CHANGELOG.md');
+
+  assert.match(text, /^## \[0\.0\.1\] - 2026-12-21$/m, 'the published release has its own dated section');
+});
+
+test('README points at the published release and a support channel', () => {
+  const readme = doc('README.md');
+  const guide = doc('docs/user-guide.md');
+
+  assert.match(readme, /https:\/\/github\.com\/seven-lynx\/skipparr\/releases/, 'the install path links the releases page');
+  assert.match(readme, /https:\/\/github\.com\/seven-lynx\/skipparr\/issues/, 'feedback has a named channel');
+  assert.doesNotMatch(readme, /Until this repository has one/, 'the stale no-release line is gone');
+  assert.doesNotMatch(
+    guide,
+    /README line\s+is stale|README's "no tagged release yet" line/,
+    'the guide no longer records a stale README claim',
+  );
+});

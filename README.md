@@ -15,7 +15,7 @@ The count is rendered from `docs/platforms.json` and folded from the plan's segm
 - A media root on a local or network drive, or the appetite to pick one on the first run.
 - Optionally, indexer accounts. Without them Radarr and Sonarr run and find nothing, which is a state the status bar names rather than hides.
 
-A tagged release publishes the NSIS installer and the portable zip, which is the install path. Until this repository has one, build from a clone with the commands below. The SignPath Foundation application was rejected on 2026-12-22, so Windows installers are unsigned: no SignPath certificate or signing job is used. SmartScreen may show a warning; choose **More info**, then **Run anyway**.
+The latest tagged release publishes the NSIS installer and the portable zip, which is the install path - see the [releases page](https://github.com/seven-lynx/skipparr/releases). To build from a clone, use the commands below. The SignPath Foundation application was rejected on 2026-12-22, so Windows installers are unsigned: no SignPath certificate or signing job is used. SmartScreen may show a warning; choose **More info**, then **Run anyway**.
 
 ## Working on it
 
@@ -37,6 +37,12 @@ The one release a movement cannot start is the first, because the pin is current
 Moving one app to a version the watcher has not reached - or proving a pin by hand when the schedule cannot run - is `docs/hand-pin.md`: the four facts read off the release, the one entry edited in `upstream.json`, and the suite and the selftest that prove the build.
 
 The user guide is `docs/user-guide.md`: install, first run, the command reference, troubleshooting and the proof appendix. The privacy policy is `docs/PRIVACY.md`.
+
+## Support
+
+Questions, bug reports and feature requests: open an issue at
+https://github.com/seven-lynx/skipparr/issues. Security findings go through the private
+route in `SECURITY.md`; do not open a public issue for them.
 
 ## Licensing
 
