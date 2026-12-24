@@ -33,3 +33,17 @@ test('CHANGELOG records the published 0.0.1 release', () => {
 
   assert.match(text, /^## \[0\.0\.1\] - 2026-12-21$/m, 'the published release has its own dated section');
 });
+
+test('README points at the published release and a support channel', () => {
+  const readme = doc('README.md');
+  const guide = doc('docs/user-guide.md');
+
+  assert.match(readme, /https:\/\/github\.com\/seven-lynx\/skipparr\/releases/, 'the install path links the releases page');
+  assert.match(readme, /https:\/\/github\.com\/seven-lynx\/skipparr\/issues/, 'feedback has a named channel');
+  assert.doesNotMatch(readme, /Until this repository has one/, 'the stale no-release line is gone');
+  assert.doesNotMatch(
+    guide,
+    /README line\s+is stale|README's "no tagged release yet" line/,
+    'the guide no longer records a stale README claim',
+  );
+});

@@ -55,11 +55,10 @@ and republishes Skipparr whenever any of the three upstreams ships a release
   exact source commit, and license (`README.md` "Licensing").
 - **Repository URL.** https://github.com/seven-lynx/skipparr (proved by
   `git remote -v`).
-- **Current version.** `0.0.1` in `package.json`; a local git tag `v0.0.1`
-  exists and `build/artifacts/latest.yml` is dated 2026-12-21. Caveat:
-  `README.md` still says "Until this repository has one [tagged release]"
-  while `docs/plan.md` Phase 15 records that `v0.0.1` was published; treat the
-  README line as stale (see [section 10](#10-limits-guarantees-and-caveats)).
+- **Current version.** `0.0.1` in `package.json`; `v0.0.1` is tagged and
+  published, with the installer, portable zip and `latest.yml` attached on
+  2026-12-21, and `README.md` points at the releases page for the install path
+  (`gh release view v0.0.1`).
 
 ## 2. Install and requirements
 
@@ -473,11 +472,10 @@ refused run's data directory for reading.
 - **Uninstall/cleanup**: delete `%LOCALAPPDATA%\Skipparr` (state and service
   data); the NSIS install carries `Uninstall Skipparr.exe` beside the
   executable (`app/updater.mjs` `isPortable` detects it).
-- **Caveat**: `README.md` says no tagged release exists yet, but the tree has
-  tag `v0.0.1`, `build/artifacts/latest.yml` dated 2026-12-21, and
-  `docs/plan.md` Phase 15 records that `v0.0.1` was published. The README line
-  is stale; whether the remote still carries the release is `unverified` from
-  this checkout.
+- **Released install path**: `v0.0.1` is published on GitHub with
+  `Skipparr-0.0.1-win-x64.exe`, `Skipparr-0.0.1-win-x64.zip` and `latest.yml`
+  (`gh release view v0.0.1`, published 2026-12-21), and `README.md` links the
+  releases page for that path.
 
 ## 11. For skill authors
 
@@ -509,6 +507,7 @@ Re-check table: the assertion, and how to re-prove it.
 |---|---|
 | Repo URL | `git remote -v` -> `origin https://github.com/seven-lynx/skipparr.git` |
 | Version 0.0.1 | `package.json` `"version": "0.0.1"`; `git tag --list` -> `v0.0.1` |
+| v0.0.1 published | `gh release view v0.0.1` -> installer, zip and `latest.yml` attached, published 2026-12-21 |
 | License GPL-3.0-only | `package.json` `"license": "GPL-3.0-only"` |
 | Node floor 22 | `package.json` `"engines": {"node": ">=22"}`; `node --version` -> `v24.24.0` |
 | Three services, order | `scripts/upstream.mjs:15` `SERVICES = ['radarr','sonarr','prowlarr']` |
@@ -528,7 +527,7 @@ Re-check table: the assertion, and how to re-prove it.
 | Dry-run writes nothing, no network with `--first` | `node scripts/release.mjs --dry-run --first 0.1.0` -> `would release 0.1.0 (the shell says 0.0.1)...` (exit 0) |
 | Usage exit code 2 | `node scripts/runtime.mjs` -> `usage: node scripts/runtime.mjs <exe>...` (exit 2); `node scripts/release.mjs` -> `usage: ...` (exit 2) |
 | `--help` exit 0 | `node scripts/notices.mjs --help` -> usage text (exit 0) |
-| Suite state in this sandbox | `npm test` -> 482 tests, 482 pass with normal Windows TEMP; under the agent TEMP the package-tree rename hits the documented EPERM (see note) |
+| Suite state in this sandbox | `npm test` -> 483 tests, 483 pass with normal Windows TEMP; under the agent TEMP the package-tree rename hits the documented EPERM (see note) |
 
 Note on the one failing test: `npm test` and a re-run of
 `test/package-tree.test.js` both fail with `EPERM: operation not permitted,
@@ -539,9 +538,6 @@ It is worth re-checking on a normal machine.
 
 ### Unverified in this checkout
 
-- Whether the remote repository still carries the published `v0.0.1` release
-  (the README's "no tagged release yet" line is stale per `docs/plan.md` Phase
-  15, but no network read was performed here).
 - The NSIS installer's and portable zip's real user-facing first-run behavior
   (wizard wording) was described from `app/main.mjs` and `app/wizard.mjs`
   code, not from running the packaged app.
