@@ -31,7 +31,7 @@ import { prepareService } from './services/layout.mjs';
 import { pollServices } from './services/poll.mjs';
 import { ping as statusPing } from './services/status.mjs';
 import { createSupervisor } from './services/supervisor.mjs';
-import { provisionFromPlan, readWiringBack } from './services/wiring.mjs';
+import { provisionFromPlan, readWiringBack, syncFlaresolverrProxy } from './services/wiring.mjs';
 import { createTabHost } from './tabs.mjs';
 import { isPortable, readOnce } from './updater.mjs';
 import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
@@ -120,9 +120,6 @@ const CHROME_PRELOAD = fileURLToPath(new URL('./preload.cjs', import.meta.url));
  */
 const running = [];
 
-/** The quit path's one stop: whatever a launch registered, stopped together. */
-const stopRunning = () => Promise.all(running.map((service) => service.stop()));
-
 /**
  * How often the bar is repainted from the three services, in milliseconds.
  *
@@ -142,6 +139,11 @@ const stopPolling = () => {
 };
 
 /** Stops every service and then quits; installed for the tray and for an OS shutdown alike. */
+const stopRunning = async () => {
+  await removeFlareProxy();
+  await Promise.all(running.map((service) => service.stop()));
+};
+
 const quitPath = createQuitPath({ app, services: [stopRunning, stopPolling] });
 quitPath.install();
 
@@ -431,6 +433,19 @@ function createAppTray() {
   return tray;
 }
 
+/** Removes the Prowlarr FlareSolverr proxy when there is a Prowlarr to ask; a refusal is logged. */
+async function removeFlareProxy() {
+  try {
+    const launched = launch === null ? null : await launch;
+    if (!launched?.ports?.prowlarr) return;
+
+    const result = await syncFlaresolverrProxy({ enabled: false, root: ROOT, ports: launched.ports });
+    if (!result.ok) console.error(`flaresolverr proxy: ${result.problem}`);
+  } catch (error) {
+    console.error(`flaresolverr proxy: ${error.message}`);
+  }
+}
+
 /**
  * Starts FlareSolverr alone: its directory and port come from the layout, and its supervisor is
  * the one the bundled services use. It is registered for the quit path like the rest.
@@ -451,19 +466,37 @@ async function startFlare() {
   running.push(supervisor);
   await supervisor.start();
 
+  try {
+    const launched = launch === null ? null : await launch;
+    if (launched?.ports?.prowlarr) {
+      const result = await syncFlaresolverrProxy({
+        enabled: true,
+        root: ROOT,
+        ports: launched.ports,
+        port: prepared.port,
+      });
+      if (!result.ok) console.error(`flaresolverr proxy: ${result.problem}`);
+    }
+  } catch (error) {
+    console.error(`flaresolverr proxy: ${error.message}`);
+  }
+
   return supervisor.status();
 }
 
-/** Stops FlareSolverr and takes it off the quit path; safe when nothing was started. */
+/** Stops FlareSolverr, removes its Prowlarr proxy first, and takes it off the quit path. */
 async function stopFlare() {
   const supervisor = flareSupervisor;
   flareSupervisor = null;
-  if (supervisor === null) return;
 
-  const at = running.indexOf(supervisor);
-  if (at !== -1) running.splice(at, 1);
+  if (supervisor !== null) {
+    const at = running.indexOf(supervisor);
+    if (at !== -1) running.splice(at, 1);
+  }
 
-  await supervisor.stop();
+  await removeFlareProxy();
+
+  if (supervisor !== null) await supervisor.stop();
 }
 
 /** Pushes the toggle's snapshot to our own page. */
