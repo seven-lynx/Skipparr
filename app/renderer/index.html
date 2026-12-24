@@ -4,15 +4,17 @@
 <meta charset="utf-8">
 <title>Skipparr</title>
 <style>
-  /* The window's own chrome, dark like the shell: the strip across the top, the bar along the
-     bottom, and our own page in between until a service view is presented over it. Nothing here
-     is a design system: a button per tab and a dot per service, in the strip's order.
+  /* The window's own chrome, dark like the shell: the status strip across the top, the tab strip
+     right under it, the bar along the bottom, and our own page in between until a service view
+     is presented over it. Nothing here is a design system: a button per tab and a dot per
+     service, in the strip's order.
 
-     The two heights below are read by app/chrome.mjs as STRIP_HEIGHT and BAR_HEIGHT, and
-     test/chrome.test.js compares the numbers: a bar painted taller than its bound is a bar a
-     service view would cover. */
+     The top three heights below are read by app/chrome.mjs as STATUS_HEIGHT, STRIP_HEIGHT and
+     BAR_HEIGHT, and test/chrome.test.js compares the numbers: a strip painted outside the band a
+     view is kept clear of is a strip a service view would cover. */
   :root {
     color-scheme: dark;
+    --status-height: 28px;
     --strip-height: 34px;
     --bar-height: 28px;
     --log-height: 140px;
@@ -25,7 +27,7 @@
   }
   #strip {
     position: fixed;
-    inset: 0 0 auto 0;
+    inset: var(--status-height) 0 auto 0;
     height: var(--strip-height);
     box-sizing: border-box;
     display: flex;
@@ -52,15 +54,15 @@
   #strip .tab[aria-pressed="true"] { background: #22222b; border-color: #26262e; color: #fff; }
   #statusbar {
     position: fixed;
-    inset: auto 0 0 0;
-    height: var(--bar-height);
+    inset: 0 0 auto 0;
+    height: var(--status-height);
     box-sizing: border-box;
     display: flex;
     gap: 24px;
     align-items: center;
     padding: 0 14px;
     background: #17171d;
-    border-top: 1px solid #26262e;
+    border-bottom: 1px solid #26262e;
   }
   #statusbar .service { display: flex; align-items: center; gap: 6px; }
   #statusbar .dot {
@@ -73,13 +75,14 @@
   #statusbar .dot-warn { background: #d8a520; }
   #statusbar .dot-error { background: #e5534b; }
   #statusbar .dot-unknown { background: #5a5a64; }
+  #statusbar .dot-off { background: #3a3a44; opacity: 0.55; }
   #statusbar .label { font-weight: 600; }
   #statusbar .version { color: #9a9aa6; font-variant-numeric: tabular-nums; }
   /* Our own page: the surface a launch opens on, between the strip and the bar. A service view
      covers this rectangle when its tab is presented; Skipparr's button is how it comes back. */
   #page {
     position: fixed;
-    inset: var(--strip-height) 0 var(--bar-height) 0;
+    inset: calc(var(--status-height) + var(--strip-height)) 0 var(--bar-height) 0;
     box-sizing: border-box;
     overflow: auto;
     padding: 20px 24px;
@@ -176,6 +179,19 @@
   #log-toggle:hover { color: #d8d8de; }
   #log-toggle:focus-visible { outline: 2px solid #4a7dd8; outline-offset: 1px; }
   #log-toggle[aria-pressed="true"] { background: #22222b; border-color: #3a3a46; color: #fff; }
+  /* The bottom bar: the one control our chrome offers, over a band a service view never covers. */
+  #bottombar {
+    position: fixed;
+    inset: auto 0 0 0;
+    height: var(--bar-height);
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    padding: 0 14px;
+    background: #17171d;
+    border-top: 1px solid #26262e;
+  }
   /* The log drawer: the active service's own words, above the bar and under the content area.
      Its height is read by app/chrome.mjs as LOG_HEIGHT; test/chrome.test.js compares the two. */
   #logpane {
@@ -214,14 +230,19 @@
   #logpane .log-line { display: block; }
   #logpane .log-empty { margin: 0; color: #9a9aa6; font-family: system-ui, sans-serif; }
   /* The drawer takes its room from our own page as well, so nothing hides under it. */
-  body[data-log="open"] #page { inset: var(--strip-height) 0 calc(var(--bar-height) + var(--log-height)) 0; }
+  body[data-log="open"] #page { inset: calc(var(--status-height) + var(--strip-height)) 0 calc(var(--bar-height) + var(--log-height)) 0; }
 </style>
 </head>
 <body>
+  <!-- The status strip sits above the tab strip so its four LEDs stay visible in every view.
+       The slots are painted by renderStatus; the strip decides nothing itself. -->
+  <div id="statusbar">
+    <div id="slots"></div>
+  </div>
   <!-- The strip names Skipparr first and then each service, in the tab model's order. The tab
-       views are Electron's, placed over the content area between the strip and the bar, so both
-       stay readable whichever view is presented - and Skipparr's button presents none, which is
-       how a user gets back to this page. -->
+       views are Electron's, placed over the content area under both top bands and above the
+       bottom bar, so all three stay readable whichever view is presented - and Skipparr's button
+       presents none, which is how a user gets back to this page. -->
   <nav id="strip" aria-label="Tabs">
     <button type="button" class="tab" data-tab="skipparr" aria-pressed="true">Skipparr</button>
     <button type="button" class="tab" data-tab="radarr" aria-pressed="false">Radarr</button>
@@ -245,10 +266,9 @@
   <!-- The log drawer: the active service's tail and the one restart that service alone. The
        window leaves this band free and pushes its state; the page paints what it is handed. -->
   <section id="logpane" aria-live="polite" hidden></section>
-  <!-- The bar carries the three status slots and the one control our chrome offers. The slots are
-       painted by renderStatus; the toggle only asks, and the window answers with its own state. -->
-  <div id="statusbar">
-    <div id="slots"></div>
+  <!-- The bottom bar carries the one control our chrome offers. The toggle only asks, and the
+       window answers with its own state. -->
+  <div id="bottombar">
     <button type="button" id="log-toggle" aria-pressed="false" title="Show the active service's log">Log</button>
   </div>
   <script type="module">

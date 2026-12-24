@@ -133,20 +133,20 @@ test('a service the launch never prepared is null without a socket being opened'
   assert.deepEqual(asked.map((call) => call.service), ['radarr', 'prowlarr']);
 });
 
-test("the bar paints the poll's silent service unknown rather than green", async () => {
+test("the strip paints the poll's silent service down rather than green", async () => {
   const rows = prepared();
   const { ping, status } = fleet(rows, { silent: ['sonarr'] });
 
   const entries = statusEntries(await pollServices({ services: rows, ping, status }));
   const silent = entries.find((entry) => entry.id === 'sonarr');
 
-  assert.equal(silent.dot, UNKNOWN, 'a service that did not answer is not a green dot');
+  assert.equal(silent.dot, 'error', 'a service that did not answer is down, never a green dot');
   assert.equal(silent.version, UNKNOWN);
   assert.equal(silent.label, 'Sonarr', 'the slot is still named');
-  assert.deepEqual(entries.map((entry) => entry.dot), ['ok', UNKNOWN, 'ok']);
+  assert.deepEqual(entries.map((entry) => entry.dot), ['ok', 'error', 'ok', 'error']);
   assert.deepEqual(
     entries.map((entry) => entry.version),
-    ['7.0.3.10918', UNKNOWN, '1.35.4.2490'],
+    ['7.0.3.10918', UNKNOWN, '1.35.4.2490', UNKNOWN],
   );
 });
 

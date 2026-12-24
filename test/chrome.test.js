@@ -12,6 +12,7 @@ import {
   PANE_CHANNEL,
   RESTART_CHANNEL,
   STATUS_CHANNEL,
+  STATUS_HEIGHT,
   STRIP_HEIGHT,
   chromeBounds,
   createChrome,
@@ -65,15 +66,16 @@ test('the strip is Skipparr and then one button per service, in tab order', () =
   assert.equal(stripTabs()[0].id, CHROME_TAB, 'Skipparr is the way back, so it is first');
 });
 
-test('the bounds leave the strip at the top and the bar at the bottom uncovered', () => {
-  const { strip, content, bar } = chromeBounds(1440, 900);
+test('the bounds leave the status and tab strips at the top and the bar at the bottom uncovered', () => {
+  const { status, strip, content, bar } = chromeBounds(1440, 900);
 
-  assert.deepEqual(strip, { x: 0, y: 0, width: 1440, height: STRIP_HEIGHT });
+  assert.deepEqual(status, { x: 0, y: 0, width: 1440, height: STATUS_HEIGHT });
+  assert.deepEqual(strip, { x: 0, y: STATUS_HEIGHT, width: 1440, height: STRIP_HEIGHT });
   assert.deepEqual(content, {
     x: 0,
-    y: STRIP_HEIGHT,
+    y: STATUS_HEIGHT + STRIP_HEIGHT,
     width: 1440,
-    height: 900 - STRIP_HEIGHT - BAR_HEIGHT,
+    height: 900 - STATUS_HEIGHT - STRIP_HEIGHT - BAR_HEIGHT,
   });
   assert.deepEqual(bar, { x: 0, y: 900 - BAR_HEIGHT, width: 1440, height: BAR_HEIGHT });
   assert.equal(content.y + content.height, bar.y, 'a view stops where the bar begins');
@@ -82,11 +84,11 @@ test('the bounds leave the strip at the top and the bar at the bottom uncovered'
 
 test('a window shorter than its own chrome yields no negative rectangle', () => {
   for (const height of [40, 20, 0]) {
-    const { strip, content, log, bar } = chromeBounds(960, height, { log: LOG_HEIGHT });
+    const { status, strip, content, log, bar } = chromeBounds(960, height, { log: LOG_HEIGHT });
 
     assert.equal(content.height, 0, `${height}px leaves no content area`);
 
-    for (const rect of [strip, content, log, bar]) {
+    for (const rect of [status, strip, content, log, bar]) {
       assert.ok(rect.height >= 0, 'no rectangle has a negative height');
       assert.ok(rect.y >= 0 && rect.y + rect.height <= height, 'nothing hangs below the window');
     }
@@ -96,19 +98,19 @@ test('a window shorter than its own chrome yields no negative rectangle', () => 
 test('an open drawer comes out of the content area and leaves the bar where it was', () => {
   const { content, log, bar } = chromeBounds(1440, 900, { log: LOG_HEIGHT });
 
-  assert.equal(content.height, 900 - STRIP_HEIGHT - BAR_HEIGHT - LOG_HEIGHT, 'the drawer costs content');
+  assert.equal(content.height, 900 - STATUS_HEIGHT - STRIP_HEIGHT - BAR_HEIGHT - LOG_HEIGHT, 'the drawer costs content');
   assert.deepEqual(log, { x: 0, y: content.y + content.height, width: 1440, height: LOG_HEIGHT });
   assert.equal(log.y + log.height, bar.y, 'the drawer stops where the bar begins');
   assert.equal(bar.height, BAR_HEIGHT, 'the bar keeps the height it had');
 });
 
 test('a window too short for both keeps the bar and collapses the drawer first', () => {
-  const { content, log, bar } = chromeBounds(960, 60, { log: LOG_HEIGHT });
+  const { content, log, bar } = chromeBounds(960, 70, { log: LOG_HEIGHT });
 
-  assert.equal(log.height, 0, 'the drawer goes before the status does');
+  assert.equal(log.height, 0, 'the drawer goes before the bar does');
   assert.equal(content.height, 0);
-  assert.equal(bar.height, 60 - STRIP_HEIGHT, 'the bar takes what is left');
-  assert.equal(bar.y + bar.height, 60, 'and still reaches the bottom of the window');
+  assert.equal(bar.height, 70 - STATUS_HEIGHT - STRIP_HEIGHT, 'the bar takes what is left below the top strips');
+  assert.equal(bar.y + bar.height, 70, 'and still reaches the bottom of the window');
 });
 
 test('a size that is not a pixel count is refused', () => {
@@ -147,11 +149,14 @@ test('a tab the strip does not carry is refused before either collaborator runs'
   assert.throws(() => createChrome({ host: { activate: () => {} }, hideAll: 'all' }), ChromeError);
 });
 
-test("the page paints a strip, a bar and a drawer at the heights the model reserves", () => {
+test("the page paints a status strip, a tab strip, a bar and a drawer at the heights the model reserves", () => {
+  const statusHeight = PAGE.match(/--status-height:\s*(\d+)px/);
   const stripHeight = PAGE.match(/--strip-height:\s*(\d+)px/);
   const barHeight = PAGE.match(/--bar-height:\s*(\d+)px/);
   const logHeight = PAGE.match(/--log-height:\s*(\d+)px/);
 
+  assert.ok(statusHeight, 'the page names the height it paints the status strip at');
+  assert.equal(Number(statusHeight[1]), STATUS_HEIGHT, 'the status strip painted is the top band reserved');
   assert.ok(stripHeight, 'the page names the height it paints the strip at');
   assert.equal(Number(stripHeight[1]), STRIP_HEIGHT, 'the strip painted is the strip reserved');
   assert.ok(barHeight, 'the page names the height it paints the bar at');

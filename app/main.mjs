@@ -177,6 +177,9 @@ let flareToggle = null;
 /** The supervisor this launch started for FlareSolverr, while it runs. */
 let flareSupervisor = null;
 
+/** The port FlareSolverr was started on, so the status poll reads the port it is running on. */
+let flarePort = null;
+
 /**
  * Whether the log drawer is open. The window owns this rather than the page: the page asks, and
  * what it paints is the state this flag decided, echoed back to it.
@@ -454,6 +457,7 @@ async function startFlare() {
   if (flareSupervisor !== null) return flareSupervisor.status();
 
   const prepared = await prepareService({ service: 'flaresolverr', root: ROOT, probe: probePort });
+  flarePort = prepared.port;
   const supervisor = createSupervisor({
     service: 'flaresolverr',
     exe: join(prepared.dir, FLARESOLVERR_EXE),
@@ -488,6 +492,7 @@ async function startFlare() {
 async function stopFlare() {
   const supervisor = flareSupervisor;
   flareSupervisor = null;
+  flarePort = null;
 
   if (supervisor !== null) {
     const at = running.indexOf(supervisor);
@@ -578,6 +583,20 @@ async function runPlan(window, plan) {
  */
 async function pushStatus(window, services) {
   const reports = await pollServices({ services });
+
+  // FlareSolverr's slot is dim while its toggle is off; when on, its own report decides the LED,
+  // and a service that did not answer is null - down, never green.
+  const flare = flareToggle === null ? null : flareToggle.snapshot();
+  if (flare === null || flare.enabled !== true) {
+    reports.flaresolverr = { enabled: false };
+  } else if (flare.state !== 'running' || flarePort === null) {
+    reports.flaresolverr = null;
+  } else {
+    const flareReports = await pollServices({
+      services: [{ service: 'flaresolverr', port: flarePort, apiKey: null }],
+    });
+    reports.flaresolverr = flareReports.flaresolverr;
+  }
 
   if (window.isDestroyed()) return;
 

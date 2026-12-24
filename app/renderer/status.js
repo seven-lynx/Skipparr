@@ -1,11 +1,12 @@
 /**
- * The status bar's formatting: what `app/services/status.mjs` answered, turned into three dots
- * and three version strings.
+ * The status strip's formatting: what `app/services/status.mjs` answered, turned into four dots
+ * and four version strings.
  *
- * The bar tells the truth or it is decoration. A service that has not answered is a state the
- * user sees - `unknown` in both slots - rather than a green dot hiding a process that died ten
- * seconds ago. A version shown here is the one the service reported about itself, never the
- * pin, because the pin describes what should be running and the bar describes what is.
+ * The strip tells the truth or it is decoration. A service that has not answered is down - red -
+ * rather than a green dot hiding a process that died ten seconds ago, and FlareSolverr is the
+ * one dim slot while its toggle is off. A version shown here is the one the service reported about
+ * itself, never the pin, because the pin describes what should be running and the strip describes
+ * what is.
  *
  * Every function here is pure: it takes the reports and returns data or a string. The page that
  * uses it (`index.html`) is the only file that touches a DOM, so the suite reads the formatting
@@ -17,22 +18,29 @@ export const SERVICES = [
   { id: 'radarr', label: 'Radarr' },
   { id: 'sonarr', label: 'Sonarr' },
   { id: 'prowlarr', label: 'Prowlarr' },
+  { id: 'flaresolverr', label: 'FlareSolverr' },
 ];
 
 /** What a slot reads when there is nothing truthful to put in it. */
 export const UNKNOWN = 'unknown';
 
+/** FlareSolverr's dim state while its toggle is switched off. */
+export const OFF = 'off';
+
 /**
  * The dot for one service's report.
  *
- * `null` - or a report whose health is not the list the service named - is the silent case: the
- * dot says so. Otherwise the service's own issues decide, and only its two named severities
- * escalate. A type the product has not heard of is not an error; inventing one would make the
- * bar cry wolf on a service update that adds an issue type.
+ * A service that did not answer is down - red - never a grey placeholder and never green. A
+ * FlareSolverr report that says its toggle is off is the one dim state. Otherwise the service's
+ * own issues decide, and only its two named severities escalate; a type the product has not
+ * heard of is not an error, because inventing one would make the bar cry wolf on an update.
  */
-export function dotFor(report) {
+export function dotFor(report, service = null) {
+  if (service === 'flaresolverr' && report !== null && typeof report === 'object' && report.enabled === false) {
+    return OFF;
+  }
   if (report === null || report === undefined || !Array.isArray(report.health)) {
-    return UNKNOWN;
+    return 'error';
   }
 
   const types = new Set(report.health.map((issue) => String(issue?.type ?? '').toLowerCase()));
@@ -58,18 +66,19 @@ export function versionFor(report) {
 }
 
 /**
- * The three entries the bar shows, in strip order.
+ * The four entries the strip shows, in strip order.
  *
- * `reports` is keyed by service id - whatever the polling answered, `{ radarr, sonarr, prowlarr }`
- * to the shape `ping` and `systemStatus` produced, or `null` where nothing answered. Key order in
- * `reports` is ignored, exactly as the tab model ignores port order: the bar's left-to-right is
- * this module's, so three refreshes racing never shuffle the strip.
+ * `reports` is keyed by service id - whatever the polling answered, `{ radarr, sonarr, prowlarr,
+ * flaresolverr }` to the shape `ping` and `systemStatus` produced, `{ enabled: false }` for the
+ * optional service while its toggle is off, or `null` where nothing answered. Key order in
+ * `reports` is ignored, exactly as the tab model ignores port order: the strip's left-to-right is
+ * this module's, so four refreshes racing never shuffle it.
  */
 export function statusEntries(reports = {}) {
   return SERVICES.map(({ id, label }) => {
     const report = reports?.[id] ?? null;
 
-    return { id, label, dot: dotFor(report), version: versionFor(report) };
+    return { id, label, dot: dotFor(report, id), version: versionFor(report) };
   });
 }
 

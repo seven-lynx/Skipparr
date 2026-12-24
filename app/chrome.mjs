@@ -19,7 +19,10 @@ import { TABS } from './tabs.mjs';
 /** The strip's first button, and the id that presents no service view at all. */
 export const CHROME_TAB = 'skipparr';
 
-/** The height the strip occupies at the top of the window, in pixels. */
+/** The height the status strip occupies above the tabs at the top of the window, in pixels. */
+export const STATUS_HEIGHT = 28;
+
+/** The height the tab strip occupies under it, in pixels. */
 export const STRIP_HEIGHT = 34;
 
 /** The height the bar occupies at the bottom of the window, in pixels. */
@@ -121,13 +124,14 @@ function pixels(where, value) {
 }
 
 /**
- * The four rectangles the window's chrome is laid out from.
+ * The rectangles the window's chrome is laid out from.
  *
- * `strip` is the top band, `bar` the bottom one, `content` the hole between them - the one
- * rectangle a service view is ever given, so a view covers neither the strip nor the bar - and
- * `log` the drawer that opens under the content area when a person asks for a service's tail.
- * The drawer comes out of `content`, never out of the bar: the bar is the status, and a window
- * too short for both keeps the bar and collapses the drawer first.
+ * `status` and `strip` are the two top bands - the status LEDs above the tabs - `bar` the bottom
+ * one, `content` the hole between them that a service view is ever given, so a view covers
+ * neither the status strip nor the tabs nor the bottom bar, and `log` the drawer that opens under
+ * the content area when a person asks for a service's tail. The drawer comes out of `content`,
+ * never out of the bar: the bar is chrome, and a window too short for both keeps the status and
+ * tabs first, then the bar, and collapses the drawer before either.
  *
  * A window shorter than its own chrome is not a refusal - it is a window the OS can shrink for a
  * moment - so the rectangles collapse to zero height rather than going negative.
@@ -137,17 +141,20 @@ export function chromeBounds(width, height, { log = 0 } = {}) {
   const rows = pixels('chrome height', height);
   const drawer = pixels('chrome log', log);
 
-  const strip = Math.min(STRIP_HEIGHT, rows);
-  const left = rows - strip;
+  const status = Math.min(STATUS_HEIGHT, rows);
+  const afterStatus = rows - status;
+  const strip = Math.min(STRIP_HEIGHT, afterStatus);
+  const left = afterStatus - strip;
   const bar = Math.min(BAR_HEIGHT, left);
   const pane = Math.min(drawer, Math.max(0, left - bar));
   const content = Math.max(0, left - bar - pane);
-  const logY = strip + content;
+  const logY = status + strip + content;
   const barY = logY + pane;
 
   return {
-    strip: { x: 0, y: 0, width: columns, height: strip },
-    content: { x: 0, y: strip, width: columns, height: content },
+    status: { x: 0, y: 0, width: columns, height: status },
+    strip: { x: 0, y: status, width: columns, height: strip },
+    content: { x: 0, y: status + strip, width: columns, height: content },
     log: { x: 0, y: logY, width: columns, height: pane },
     bar: { x: 0, y: barY, width: columns, height: bar },
   };
