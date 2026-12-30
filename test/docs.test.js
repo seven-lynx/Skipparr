@@ -9,11 +9,13 @@ import test from 'node:test';
  * from this checkout, so a doc that drifts from the code goes red here.
  */
 
-// The two pages the README has to link, as whole URLs anchored at both ends. Unanchored, either
-// matches a look-alike host that only carries the path as a substring, which is a claim the test does
-// not mean to make. `m` keeps them anchored per line, beside the `^##` assertions below.
-const RELEASES_URL = /^https:\/\/github\.com\/seven-lynx\/skipparr\/releases\/?$/m;
-const ISSUES_URL = /^https:\/\/github\.com\/seven-lynx\/skipparr\/issues\/?$/m;
+// The two pages the README has to link. The URL is part of a markdown link, so anchoring at the
+// line's ends (`^...$`) would demand the URL stand alone, which the README does not do; what an
+// unanchored pattern lets through is a look-alike host before or after it. So the host is anchored
+// where it matters: a scheme boundary in front, and nothing that continues a host or a path after.
+const RELEASES_URL = /(?<![\w:/.=-])https:\/\/github\.com\/seven-lynx\/skipparr\/releases\/?(?![\w/-])/;
+const ISSUES_URL = /(?<![\w:/.=-])https:\/\/github\.com\/seven-lynx\/skipparr\/issues\/?(?![\w/-])/;
+
 function doc(name) {
   return readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 }
@@ -44,8 +46,10 @@ test('README points at the published release and a support channel', () => {
   const readme = doc('README.md');
   const guide = doc('docs/user-guide.md');
 
-  assert.match(readme, /https:\/\/github\.com\/seven-lynx\/skipparr\/releases/, 'the install path links the releases page');
-  assert.match(readme, /https:\/\/github\.com\/seven-lynx\/skipparr\/issues/, 'feedback has a named channel');
+  // One anchored pattern per page. A second, unanchored copy kept as a "before" witness is a second
+  // copy of the defect: a scanner reads it, and it is a pattern that accepts a look-alike host.
+  assert.match(readme, RELEASES_URL, 'the install path links the releases page');
+  assert.match(readme, ISSUES_URL, 'feedback has a named channel');
   assert.doesNotMatch(readme, /Until this repository has one/, 'the stale no-release line is gone');
   assert.doesNotMatch(
     guide,

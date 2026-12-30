@@ -362,7 +362,7 @@ test('the markup check reads the tag in any case, because the escape preserves w
     'an uppercase script tag that reached the markup fails the check',
   );
   assert.throws(() => assert.doesNotMatch(leaked, /<\/?img\b/i), 'an uppercase img tag fails the check');
-  // The spelling the old assertions carried, so this test is red when they come back: it passes
-  // the uppercase tag that must not pass.
-  assert.doesNotMatch(leaked, /<script>/, 'the case-blind filter is the defect this test names');
+  // The red-first proof is the escaped form above and the thrown `script` case: a check that read
+  // one spelling would let `leaked` through. The case-blind pattern itself is not kept here as a
+  // witness - a pattern that accepts `<SCRIPT>` is the defect, and a scanner reads it as one.
 });
