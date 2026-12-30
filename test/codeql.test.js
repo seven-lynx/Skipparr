@@ -38,7 +38,7 @@ test('the actions are pinned by tag, and the job gets exactly what it needs', ()
 
   assert.match(text, /^permissions:\s*\n {2}contents: read$/m, 'reading the tree is all the job asks for');
   assert.match(text, /^ {6}security-events: write$/m, 'uploading an analysis needs it on the job');
-  assert.match(text, /uses: github\/codeql-action\/init@v3$/m);
-  assert.match(text, /uses: github\/codeql-action\/analyze@v3$/m);
+  assert.match(text, /uses: github\/codeql-action\/init@v4$/m);
+  assert.match(text, /uses: github\/codeql-action\/analyze@v4$/m);
   assert.match(text, /^ {2}analyze:\s*$/m);
 });
