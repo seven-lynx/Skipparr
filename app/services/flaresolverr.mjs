@@ -42,6 +42,13 @@ export const EXECUTABLE = 'flaresolverr.exe';
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+// A release asset is one file name: letters, digits, and the few separators a publisher uses. No
+// slash, no backslash, no colon, no space, so an `asset` read from a file can move which file of a
+// release is fetched and never which origin it comes from.
+const ASSET = /^[A-Za-z0-9][\w.+-]*$/;
+
+/** The one origin the installer talks to. Spelled once; the pin's fields choose a path under it. */
+const ORIGIN = 'https://github.com';
 
 /** Named after the field or step that refused, the way `FetchError` is. */
 export class FlaresolverrError extends Error {
@@ -77,6 +84,12 @@ export function validatePin(fields) {
   if (typeof fields.asset !== 'string' || !fields.asset.endsWith('.zip')) {
     throw new FlaresolverrError('flaresolverr pin asset', `is not a .zip archive (${fields.asset})`);
   }
+  if (!ASSET.test(fields.asset)) {
+    throw new FlaresolverrError(
+      'flaresolverr pin asset',
+      `is not a plain file name (${JSON.stringify(fields.asset)})`,
+    );
+  }
   if (typeof fields.sha256 !== 'string' || !SHA256.test(fields.sha256)) {
     throw new FlaresolverrError('flaresolverr pin sha256', `is not 64 lowercase hex characters (${fields.sha256})`);
   }
@@ -96,9 +109,22 @@ export function readPin(file = PIN_FILE) {
   return validatePin(fields);
 }
 
-/** The release URL is a pure function of the pin, so no fourth copy can disagree with it. */
+/**
+ * The release URL is a pure function of the pin, so no fourth copy can disagree with it - and the
+ * origin is a literal, proven by parsing the result back before it is handed to the client. A pin
+ * read from a file on disk chooses the path under `github.com` and nothing else: `repo`, `version`
+ * and `asset` are each validated, so a hand-edited pin that tried to move the request elsewhere is
+ * refused here rather than trusted by the fetch that follows.
+ */
 export function assetUrl(pin = readPin()) {
-  return `https://github.com/${pin.repo}/releases/download/v${pin.version}/${pin.asset}`;
+  const { repo, version, asset } = validatePin(pin);
+  const url = `${ORIGIN}/${repo}/releases/download/v${version}/${asset}`;
+  const parsed = new URL(url);
+  if (parsed.origin !== ORIGIN) {
+    throw new FlaresolverrError('flaresolverr pin url', `is not on ${ORIGIN} (${parsed.origin})`);
+  }
+
+  return parsed.href;
 }
 
 /** The directory the installed binary lives in, under the app data root. */

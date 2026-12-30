@@ -341,11 +341,28 @@ test('a service string cannot break out of the markup it is rendered in', () => 
     },
   ]);
 
-  assert.doesNotMatch(markup, /<script>/);
-  assert.doesNotMatch(markup, /<img/);
+  assert.doesNotMatch(markup, /<\/?script\b/i);
+  assert.doesNotMatch(markup, /<\/?img\b/i);
   assert.ok(markup.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.ok(markup.includes('&lt;img src=x onerror=1&gt;&amp;&quot;'));
   assert.ok(markup.includes('data-fact="x&quot; onmouseover=&quot;1"'), 'the attribute value is escaped');
   assert.throws(() => wiringMarkup(null), /needs the facts read back/);
   assert.throws(() => factMarkup(null), /needs a fact to render/);
+});
+
+test('the markup check reads the tag in any case, because the escape preserves what it read', () => {
+  // `escapeText` maps `&<>"` and leaves the case alone, so a renderer that leaked a string would
+  // leak it spelled as the service sent it. A filter for a lowercase `<script>` passes `<SCRIPT>`:
+  // the filter has to read the class of tag, not one spelling of it.
+  const leaked = '<SCRIPT>alert(1)</SCRIPT> <IMG SRC=x onerror=1>';
+
+  assert.doesNotMatch('escaped: &lt;SCRIPT&gt;', /<\/?script\b/i, 'the escaped form is not a tag');
+  assert.throws(
+    () => assert.doesNotMatch(leaked, /<\/?script\b/i),
+    'an uppercase script tag that reached the markup fails the check',
+  );
+  assert.throws(() => assert.doesNotMatch(leaked, /<\/?img\b/i), 'an uppercase img tag fails the check');
+  // The spelling the old assertions carried, so this test is red when they come back: it passes
+  // the uppercase tag that must not pass.
+  assert.doesNotMatch(leaked, /<script>/, 'the case-blind filter is the defect this test names');
 });
