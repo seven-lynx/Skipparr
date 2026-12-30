@@ -131,3 +131,52 @@ test('the ledger says nothing was dismissed in GitHub, because the owner decides
   assert.match(text, /Nothing here dismisses an alert in GitHub\./, 'the page states its own limit');
   assert.doesNotMatch(text, /dismissed in GitHub/, 'a past-tense dismissal is the claim this page must not make');
 });
+
+/** The two files the first triage changed, read as text: the patterns themselves are the finding. */
+function text(name) {
+  return readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
+}
+
+test('no test file keeps an unanchored URL pattern as a witness', () => {
+  // Alert 12 and 13 came back on main because the old patterns stayed in the file beside the fix.
+  // A literal GitHub URL inside a regex has to be anchored at both ends; a bare one is the finding.
+  // The regex literal a GitHub URL is written as in this tree: `/https:\/\/github\.com\/...`.
+  // It is anchored when a `^` follows the opening slash; the old pattern had none, and that is the
+  // alert. This guard was wrong once itself - it matched nothing on either side, so it never went
+  // red - so it is built from the literal rather than typed.
+  const literal = 'https:\\/\\/github\\.com\\/';
+
+  // This file defines the literal, so it is scanned from below it: a file cannot be its own witness.
+  const here = text('test/codeql.test.js');
+  const scans = [
+    ['test/docs.test.js', text('test/docs.test.js')],
+    ['test/wiring-readback.test.js', text('test/wiring-readback.test.js')],
+    ['test/codeql.test.js', here.slice(here.indexOf('const literal ='))],
+  ];
+
+  for (const [name, body] of scans) {
+    const source = `\/[^/\\n]*${literal.replace(/[\\/.]/g, '\\$&')}[^/\\n]*`;
+    const at = [...body.matchAll(new RegExp(source, 'g'))].map((m) => m.index);
+    // Anchored means the pattern constrains the host: a `^` right after the opening slash, or a
+    // lookaround before the URL inside the same literal. The match can begin at a `/` inside a
+    // character class, so the literal's own opening slash is found by walking back to the nearest
+    // `= /` or `(/` on this line; what the alerts named constrained neither.
+    const unanchored = at.filter((index) => {
+      const lineStart = body.lastIndexOf('\n', index) + 1;
+      const opened = Math.max(body.lastIndexOf('= /', index), body.lastIndexOf('(/', index));
+      if (opened < lineStart) return true;
+      const literalText = body.slice(opened + 1, index + 1);
+      const anchoredAtStart = body[opened + 2] === '^';
+      const anchoredByLookaround = /\(\?<[=!]/.test(literalText) || /\(\?!/.test(literalText);
+      return !anchoredAtStart && !anchoredByLookaround;
+    });
+    assert.deepEqual(unanchored, [], `${name} keeps no unanchored github.com pattern`);
+  }
+});
+
+test('no test file keeps a case-blind tag pattern as a witness', () => {
+  // Alert 14 was `<script>` without `i`, shipped as "the spelling the old assertions carried".
+  for (const name of ['test/wiring-readback.test.js', 'test/codeql.test.js']) {
+    assert.doesNotMatch(text(name), /\/<\/?\s*(script|img)\s*>\//, `${name} carries no case-blind tag pattern`);
+  }
+});

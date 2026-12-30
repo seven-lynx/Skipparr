@@ -8,7 +8,7 @@ where each verdict is written down so a dismissal is a sentence a reader can dis
 Nothing here dismisses an alert in GitHub. A row that says `dismiss` carries the reason code the
 owner approves, and the alert is closed by a person, not by a commit.
 
-## The four that are fixed
+## The four the branch fixed
 
 | # | rule | where | verdict | what it was |
 |---|---|---|---|---|
@@ -16,6 +16,9 @@ owner approves, and the alert is closed by a person, not by a commit.
 | 13 | `js/regex/missing-regexp-anchor` | `test/docs.test.js:42` | fixed | the issues-page pattern, the same |
 | 1 | `js/bad-tag-filter` | `test/wiring-readback.test.js:344` | fixed | the tag filter read `<script>` and not `<SCRIPT>`, and `escapeText` preserves case |
 | 2 | `js/file-access-to-http` | `app/services/flaresolverr.mjs:336` | fixed | the release URL was built from the pin's `asset` without refusing a separator in it |
+
+`fixed` here means a commit changed the code, not that a scanner agreed. For that, the number the
+next analysis of `main` reports is the only evidence, and it is in "What the merge proved" below.
 
 Alerts 12 and 13 were real: a README whose links rode on `https://attacker.example/?to=...releases`
 passed a test that claimed the install path links the releases page. It now anchors at the scheme and
@@ -30,6 +33,20 @@ file could not choose the host. It could still move the path it asked for - `../
 encoded scheme - and a pin is a file a person edits, so `validatePin` now refuses an `asset` that is
 not a plain file name, and `assetUrl` parses its own result back and refuses an origin that is not
 `https://github.com`. Same URL for the same pin; nothing about a release changed.
+
+## What the merge proved
+
+After #54 merged, the analysis of `main` at `abc8a05` (run 52864660244, success) printed
+`gh api repos/seven-lynx/Skipparr/code-scanning/alerts?state=open --jq length` as **12**. Only one of
+the four rows above held: alert 2 is gone, and its sibling `js/file-system-race` at the same
+function moved with the line it sits on (alert 4, now `app/services/flaresolverr.mjs:186`), which is
+the same finding and not a new one.
+
+Alerts 12 and 13 came back because the old unanchored patterns were left in `test/docs.test.js` as a
+red-first witness. Alert 1 came back as alert 14 for the same reason: `<script>` without `i` is the
+defect, and keeping it as "the spelling the old assertions carried" shipped a second copy of it.
+That is the mistake this page now records instead of making: a witness that carries the defect is
+the defect, and the red-first proof belongs in the message or in a fixture, never in a second pattern.
 
 ## The eight that are check-then-use in a script the person runs
 
