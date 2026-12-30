@@ -109,6 +109,30 @@ test('an instance already answering is adopted: running, and nothing is installe
   assert.equal(readFlareEnabled({ root }), true);
 });
 
+test('a proxy Prowlarr refused reads running with the reason beside it', async (t) => {
+  const root = scratch(t, 'proxy');
+  const order = [];
+  const actors = fakeActors(order);
+  const toggle = createFlareToggle({
+    root,
+    ...actors,
+    start: async () => {
+      order.push('start');
+
+      return { service: 'flaresolverr', state: 'attached', problem: 'prowlarr refused the proxy (401)' };
+    },
+  });
+
+  const snapshot = await toggle.set(true);
+
+  assert.deepEqual(order, ['ensure', 'start'], 'a refused proxy is not a failed install');
+  assert.equal(snapshot.state, 'running', 'FlareSolverr is running; only the proxy is missing');
+  assert.equal(snapshot.problem, 'prowlarr refused the proxy (401)', 'the reason travels in the snapshot');
+
+  const pane = flarePane(snapshot);
+  assert.equal(pane.problem, snapshot.problem, 'the window shows the reason, not only the log');
+});
+
 test('a failed install surfaces error, stops anything started, and leaves the toggle off on disk', async (t) => {
   const root = scratch(t, 'error');
   const order = [];
@@ -196,4 +220,5 @@ test('the window and the preload carry the toggle on the chrome channels, and th
   assert.match(main, /FLARE_TOGGLE_CHANNEL/);
   assert.match(main, /alreadyRunning:/, 'the toggle asks the port before it downloads anything');
   assert.match(main, /prepared\.attach/, 'an instance already answering is adopted, not spawned');
+  assert.match(main, /const problem = await applyFlareProxy/, 'the proxy refusal is carried back, not only logged');
 });

@@ -10,6 +10,10 @@ Notable changes to Skipparr, newest first.
   answers on 8191, switching FlareSolverr on reads `running` and installs nothing; the Prowlarr
   `FlareSolverr` proxy points at that port, and switching it off removes the proxy without
   stopping a process Skipparr did not start. Proved by `node --test test/settings.test.js`.
+- **A FlareSolverr toggle says why the Prowlarr proxy is missing.** A proxy Prowlarr refuses no
+  longer leaves the reason in the console while the window reads `running` with nothing beside
+  it: the refusal travels in the snapshot the FlareSolverr channel carries, and the settings row
+  shows it under the state. Proved by `node --test test/settings.test.js`.
 
 ## [0.1.1] - 2026-12-29
 
