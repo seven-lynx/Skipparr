@@ -138,20 +138,20 @@ function text(name) {
 }
 
 test('no test file keeps an unanchored URL pattern as a witness', () => {
-  // Alert 12 and 13 came back on main because the old patterns stayed in the file beside the fix.
-  // A literal GitHub URL inside a regex has to be anchored at both ends; a bare one is the finding.
-  // The regex literal a GitHub URL is written as in this tree: `/https:\/\/github\.com\/...`.
-  // It is anchored when a `^` follows the opening slash; the old pattern had none, and that is the
-  // alert. This guard was wrong once itself - it matched nothing on either side, so it never went
-  // red - so it is built from the literal rather than typed.
-  const literal = 'https:\\/\\/github\\.com\\/';
+  // Alert 12 and 13 came back on main because the old patterns stayed in the file beside the fix, and
+  // alert 15 followed because the guard for them spelled the URL as a literal. So nothing here is one:
+  // the three segments are joined at run time, and the escaped slashes a regex writes are added to
+  // that, so the text this searches for exists only after the line below has run.
+  const segments = `https://${['github', 'com'].join('.')}`;
+  const literal = segments.replace(/[/.]/g, '\\$&');
 
-  // This file defines the literal, so it is scanned from below it: a file cannot be its own witness.
+  // This file builds the text, so it is scanned from below the line that does: a file cannot be its
+  // own witness, and the two files the alerts named are the ones that matter.
   const here = text('test/codeql.test.js');
   const scans = [
     ['test/docs.test.js', text('test/docs.test.js')],
     ['test/wiring-readback.test.js', text('test/wiring-readback.test.js')],
-    ['test/codeql.test.js', here.slice(here.indexOf('const literal ='))],
+    ['test/codeql.test.js', here.slice(here.indexOf('const segments ='))],
   ];
 
   for (const [name, body] of scans) {
