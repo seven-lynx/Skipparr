@@ -60,6 +60,8 @@ const RULES = new Set([
   'js/bad-tag-filter',
   'js/file-access-to-http',
   'js/file-system-race',
+  'js/double-escaping',
+  'js/incomplete-sanitization',
 ]);
 const VERDICTS = new Set(['fixed', 'dismiss']);
 const DISMISSALS = new Set(['false positive', 'used in tests', "won't fix"]);
@@ -95,9 +97,10 @@ test('the alert ledger covers every alert main has filed, one row each, with a r
   const found = rows();
   const numbers = found.map((row) => Number(row['#'])).sort((a, b) => a - b);
 
-  // 1 through 13 are the first analysis; 15 is the guard that closed 12 and 13, filed by the run on
-  // main at c2a59df. 14 was a second filing of alert 1 and is not a separate finding.
-  assert.deepEqual(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15], 'fourteen rows, no number twice');
+  // 1 through 13 are the first analysis; 15 to 17 are the guard that closed 12 and 13 and the two
+  // findings its own replacement filed. 14 was a second filing of alert 1 and is not a separate
+  // finding.
+  assert.deepEqual(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17], 'sixteen rows, no number twice');
   for (const row of found) {
     assert.ok(RULES.has(row.rule), `alert ${row['#']} names a rule this tree knows: ${row.rule}`);
     assert.match(
@@ -124,7 +127,7 @@ test('every row carries a verdict, and a dismissal carries its code-scanning rea
 test('the fixed alerts are the five the branches fixed, and none is claimed twice', () => {
   const fixed = rows().filter((row) => row.verdict === 'fixed').map((row) => Number(row['#']));
 
-  assert.deepEqual(fixed.sort((a, b) => a - b), [1, 2, 12, 13, 15], 'the doc patterns, the tag filter, the release URL, the guard');
+  assert.deepEqual(fixed.sort((a, b) => a - b), [1, 2, 12, 13, 15, 16, 17], 'the doc patterns, the tag filter, the release URL, and the guard');
 });
 
 test('the ledger says nothing was dismissed in GitHub, because the owner decides that', () => {
@@ -145,7 +148,13 @@ test('no test file keeps an unanchored URL pattern as a witness', () => {
   // the three segments are joined at run time, and the escaped slashes a regex writes are added to
   // that, so the text this searches for exists only after the line below has run.
   const segments = `https://${['github', 'com'].join('.')}`;
-  const literal = segments.replace(/[/.]/g, '\\$&');
+  // The escaped spelling a regex literal writes - a backslash before each `/` and `.` - built by
+  // splitting rather than replacing, so this file never writes a replacement string whose value is a
+  // backslash. The two alerts that followed this guard (16, 17) were both `replace` with `'\\$&'`.
+  const escapeChar = String.fromCharCode(92);
+  const escaped = [...segments].map((ch) => (/[/.]/.test(ch) ? escapeChar + ch : ch)).join('');
+  // `new RegExp` needs each backslash written twice; the same split keeps that out of a replacement.
+  const literal = [...escaped].map((ch) => (ch === escapeChar ? escapeChar + escapeChar : ch)).join('');
 
   // This file builds the text, so it is scanned from below the line that does: a file cannot be its
   // own witness, and the two files the alerts named are the ones that matter.
@@ -157,7 +166,7 @@ test('no test file keeps an unanchored URL pattern as a witness', () => {
   ];
 
   for (const [name, body] of scans) {
-    const source = `\/[^/\\n]*${literal.replace(/[\\/.]/g, '\\$&')}[^/\\n]*`;
+    const source = `\\/[^/\\n]*${literal}[^/\\n]*`;
     const at = [...body.matchAll(new RegExp(source, 'g'))].map((m) => m.index);
     // Anchored means the pattern constrains the host: a `^` right after the opening slash, or a
     // lookaround before the URL inside the same literal. The match can begin at a `/` inside a
