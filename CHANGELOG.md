@@ -4,6 +4,8 @@ Notable changes to Skipparr, newest first.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-29
+
 ### Fixed
 
 - **A service that is already running is wired with its own key.** When Radarr, Sonarr or
