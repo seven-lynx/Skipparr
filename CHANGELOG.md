@@ -4,6 +4,14 @@ Notable changes to Skipparr, newest first.
 
 ## [Unreleased]
 
+### Added
+
+- **Skipparr's own page lists the services' versions and live state.** One row per service shows
+  the version that service reported about itself, whether it is running or not answering, and
+  its own health list in words (`no issues`, `1 warning`, `2 errors`); FlareSolverr reads `off`
+  while its toggle is off. The rows are painted from the same status read the strip consumes, so
+  the panel and the strip cannot disagree. Proved by `node --test test/chrome.test.js`.
+
 ### Fixed
 
 - **The FlareSolverr tab shows only while FlareSolverr is on.** The strip names Skipparr and the

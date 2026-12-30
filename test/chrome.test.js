@@ -18,6 +18,7 @@ import {
   createChrome,
   stripTabs,
 } from '../app/chrome.mjs';
+import { serviceRows, servicesMarkup } from '../app/renderer/services.js';
 
 /**
  * Our own chrome: the strip across the top, the bar along the bottom, the rectangle a service
@@ -183,6 +184,40 @@ test('the optional tab appears with its toggle and leaves with it, never leaving
   service.chrome.setFlare(false);
   assert.equal(service.chrome.active(), 'radarr', 'a service the strip still carries stays where it was');
   assert.deepEqual(service.hidden, [], 'and its view is not hidden');
+});
+
+test('the Skipparr page lists each service with the version and state its own report named', () => {
+  const reports = {
+    radarr: { version: '5.14.0.9383', health: [] },
+    sonarr: { version: '4.0.15.2941', health: [{ type: 'warning', message: 'indexer failed' }] },
+    prowlarr: null,
+    flaresolverr: { enabled: false },
+  };
+
+  const rows = serviceRows(reports);
+  assert.deepEqual(
+    rows.map((row) => [row.id, row.version, row.state, row.health]),
+    [
+      ['radarr', '5.14.0.9383', 'running', 'no issues'],
+      ['sonarr', '4.0.15.2941', 'running', '1 warning'],
+      ['prowlarr', 'unknown', 'down', ''],
+      ['flaresolverr', 'unknown', 'off', ''],
+    ],
+    'the version is the service\'s own answer, and a service that did not answer says down',
+  );
+
+  const markup = servicesMarkup(rows);
+  assert.match(markup, /data-service="radarr"[^>]*data-state="running"/, 'the panel carries each service by id');
+  assert.match(markup, /data-service="prowlarr"[^>]*data-state="down"/, 'and its state as a fact a reviewer can read');
+  assert.match(markup, /5\.14\.0\.9383/, 'the version the service reported is painted');
+
+  assert.match(PAGE, /<section id="services"/, 'the Skipparr page has the panel');
+  assert.match(PAGE, /servicesMarkup\(serviceRows\(reports\)\)/, 'and paints it from the same reports the strip reads');
+  assert.match(
+    PAGE,
+    /onStatus\?\.\(\(reports\) => \{\s*window\.renderStatus\(reports\);\s*window\.renderServices\(reports\);/,
+    'one status message paints both the strip and the panel',
+  );
 });
 
 test("the page paints a status strip, a tab strip, a bar and a drawer at the heights the model reserves", () => {
