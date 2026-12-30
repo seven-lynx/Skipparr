@@ -1,7 +1,8 @@
 import { spawn as spawnProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { installAll } from './fetch.mjs';
@@ -148,6 +149,59 @@ export function namedVersion(version, { shell }) {
 }
 
 /**
+ * The digest of one file, as hex. The release notes quote it from the bytes on disk rather than
+ * from a number somebody typed after the release was already published.
+ */
+export function digestFile(file) {
+  return createHash('sha256').update(readFileSync(file)).digest('hex');
+}
+
+/**
+ * `CHANGELOG.md` with its `[Unreleased]` block moved under the version being released.
+ *
+ * The block is whatever sits between the `## [Unreleased]` heading and the next `## [`; the new
+ * heading is stamped with the day the pin was generated. An empty block says so in one line
+ * rather than publishing a heading with nothing under it, so an unattended release still lands a
+ * page that reads as written.
+ */
+export function movedChangelog(text, { version, day }) {
+  if (typeof version !== 'string' || !VERSION.test(version)) {
+    throw new ReleaseError('version', `is not three dotted numbers (${version})`);
+  }
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    throw new ReleaseError('day', `is not a date (${day})`);
+  }
+
+  const lines = String(text ?? '').split(/\r?\n/);
+  const at = lines.findIndex((line) => line.trim() === '## [Unreleased]');
+  if (at === -1) {
+    throw new ReleaseError('CHANGELOG.md', 'has no ## [Unreleased] heading, so there is nothing to move under the release');
+  }
+
+  let end = lines.length;
+  for (let i = at + 1; i < lines.length; i++) {
+    if (/^## \[/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+
+  const body = lines.slice(at + 1, end);
+  while (body.length > 0 && body[0].trim() === '') body.shift();
+  while (body.length > 0 && body[body.length - 1].trim() === '') body.pop();
+
+  return [
+    ...lines.slice(0, at + 1),
+    '',
+    `## [${version}] - ${day}`,
+    '',
+    ...(body.length === 0 ? ['- No notable changes in this release.'] : body),
+    '',
+    ...lines.slice(end),
+  ].join('\n');
+}
+
+/**
  * The run: five stages, one commit, one release, in an order that cannot be shuffled.
  *
  * `root` is the checkout. Everything a stage needs is derived from it or handed in, and the two
@@ -170,6 +224,7 @@ export async function runRelease({
   gate = runSelftest,
   build = buildArtifacts,
   gateBuilt = packagedGate(),
+  digest = digestFile,
   commit,
   publish,
   exists = null,
@@ -184,9 +239,11 @@ export async function runRelease({
 
   const pinFile = join(root, 'upstream.json');
   const shellFile = join(root, 'package.json');
+  const changelogFile = join(root, 'CHANGELOG.md');
   const noticesFile = join(root, NOTICES);
   const pinBefore = readFileSync(pinFile);
   const shellBefore = readFileSync(shellFile);
+  const changelogBefore = existsSync(changelogFile) ? readFileSync(changelogFile) : null;
   const noticesBefore = existsSync(noticesFile) ? readFileSync(noticesFile) : null;
 
   const shell = JSON.parse(shellBefore.toString('utf8'));
@@ -265,10 +322,21 @@ export async function runRelease({
     // byte - so the writer that moves the pin moves the claim with it. Left behind, the first published
     // release turned the suite red on `main` for naming the versions it had just replaced.
     writeFileSync(noticesFile, noticesText(nextPin), 'utf8');
+    // The changelog heading is part of the release, not a follow-up: a tag whose page says 0.1.2
+    // while the tree still files those lines under Unreleased is a repository that disagrees with
+    // its own release. It moves in the same commit that stages the pin.
+    if (changelogBefore !== null) {
+      writeFileSync(
+        changelogFile,
+        movedChangelog(changelogBefore.toString('utf8'), { version: released, day: dayOf(clock()) }),
+        'utf8',
+      );
+    }
     log(`pinned ${named}, generated ${nextPin.generated}`);
   } catch (error) {
     writeFileSync(shellFile, shellBefore);
     writeFileSync(pinFile, pinBefore);
+    if (changelogBefore !== null) writeFileSync(changelogFile, changelogBefore);
     if (noticesBefore === null) rmSync(noticesFile, { force: true });
     else writeFileSync(noticesFile, noticesBefore);
     throw error instanceof ReleaseError ? error : new ReleaseError(stage, `stopped (${error.message})`);
@@ -277,17 +345,24 @@ export async function runRelease({
   }
 
   const sha = await commit({
-    files: ['upstream.json', 'package.json', NOTICES],
+    files: ['upstream.json', 'package.json', NOTICES, ...(changelogBefore === null ? [] : ['CHANGELOG.md'])],
     message: `chore(release): pin ${named} and bump to ${released}`,
   });
   log(`committed ${sha}`);
 
+  const files = [artifacts.installer, artifacts.portable, artifacts.feed];
   const published = await publish({
     tag: `v${released}`,
     title: `Skipparr ${released}`,
     target: sha,
-    notes: releaseNotes({ version: released, pin: nextPin }),
-    files: [artifacts.installer, artifacts.portable, artifacts.feed],
+    // The digests come from the bytes this run built and gated, so the page a person checks a
+    // download against cannot name a hash that was typed by hand.
+    notes: releaseNotes({
+      version: released,
+      pin: nextPin,
+      digests: files.map((file) => ({ name: basename(file), sha256: digest(file) })),
+    }),
+    files,
   });
   log(`published v${released} at ${sha}`);
 
@@ -308,7 +383,7 @@ function displayName(service) {
  * program - which is why a pin short of a service is a refusal here rather than a shorter body.
  * Notes that omit a service offer nothing for the program they leave out.
  */
-export function releaseNotes({ version, pin }) {
+export function releaseNotes({ version, pin, digests = [] }) {
   if (typeof version !== 'string' || !VERSION.test(version)) {
     throw new ReleaseError('version', `is not three dotted numbers (${version})`);
   }
@@ -333,6 +408,19 @@ export function releaseNotes({ version, pin }) {
       '- Licence: GPL-3.0',
       '',
     );
+  }
+
+  if (Array.isArray(digests) && digests.length > 0) {
+    lines.push('## Files', '');
+    for (const entry of digests) {
+      const wellFormed =
+        typeof entry?.name === 'string' && typeof entry?.sha256 === 'string' && /^[0-9a-f]{64}$/.test(entry.sha256);
+      if (!wellFormed) {
+        throw new ReleaseError('digests', `named ${JSON.stringify(entry)} instead of a file name and a sha256`);
+      }
+      lines.push(`- \`${entry.name}\` - sha256 \`${entry.sha256}\``);
+    }
+    lines.push('');
   }
 
   lines.push(
@@ -361,8 +449,20 @@ export function releaseNotes({ version, pin }) {
  * it would start with `--selftest`, and the notes it would publish. It is how a person checks the
  * pipeline on a machine that must not publish, so the pin and the shell version are read and
  * neither is written - the only thing this function produces is text.
+ *
+ * The digests in those notes are measured from the artefacts already under `build/artifacts` when
+ * they carry the version being released, and named as pending when they do not: a dry run has not
+ * built anything, and a hash of a file that is not there is a number somebody would have to type.
  */
-export function dryRun({ root, pin, moved = [], version = null, clock = () => new Date() }) {
+export function dryRun({
+  root,
+  pin,
+  moved = [],
+  version = null,
+  clock = () => new Date(),
+  digest = digestFile,
+  out = join(root, 'build', 'artifacts'),
+}) {
   const shell = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const released = version === null ? bumpVersion(shell.version) : namedVersion(version, { shell: shell.version });
   const nextPin =
@@ -371,6 +471,9 @@ export function dryRun({ root, pin, moved = [], version = null, clock = () => ne
       : keptPin(pin, { generated: dayOf(clock()) });
   const built = artifactsFor({ version: released });
   const changed = new Set(moved.map((entry) => entry.service));
+  const shipped = [join(out, built.installer), join(out, built.portable)];
+  const present = shipped.filter((file) => existsSync(file));
+  const digests = present.map((file) => ({ name: basename(file), sha256: digest(file) }));
 
   const lines = [
     `would release ${released} (the shell says ${shell.version}), pin generated ${nextPin.generated}`,
@@ -388,10 +491,13 @@ export function dryRun({ root, pin, moved = [], version = null, clock = () => ne
     `  ${built.portable}`,
     'would start, before anything is published:',
     `  ${join(UNPACKED, 'Skipparr.exe')} --selftest`,
+    ...(digests.length === 0
+      ? [`sha256 is computed from the built bytes: no ${released} artefact is in ${out} yet`]
+      : []),
     'would publish these notes:',
     '',
   );
-  lines.push(releaseNotes({ version: released, pin: nextPin }).trimEnd());
+  lines.push(releaseNotes({ version: released, pin: nextPin, digests }).trimEnd());
 
   return { version: released, pin: nextPin, artifacts: { installer: built.installer, portable: built.portable }, lines };
 }
