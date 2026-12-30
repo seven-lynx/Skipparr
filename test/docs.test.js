@@ -8,6 +8,12 @@ import test from 'node:test';
  * release and support pages rather than a stale no-release line. The reader takes the file
  * from this checkout, so a doc that drifts from the code goes red here.
  */
+
+// The two pages the README has to link, as whole URLs anchored at both ends. Unanchored, either
+// matches a look-alike host that only carries the path as a substring, which is a claim the test does
+// not mean to make. `m` keeps them anchored per line, beside the `^##` assertions below.
+const RELEASES_URL = /^https:\/\/github\.com\/seven-lynx\/skipparr\/releases\/?$/m;
+const ISSUES_URL = /^https:\/\/github\.com\/seven-lynx\/skipparr\/issues\/?$/m;
 function doc(name) {
   return readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 }
@@ -46,6 +52,18 @@ test('README points at the published release and a support channel', () => {
     /README line\s+is stale|README's "no tagged release yet" line/,
     'the guide no longer records a stale README claim',
   );
+});
+
+test('the release and support links are the exact pages, not a host that merely contains them', () => {
+  // A README whose links ride on a look-alike host still contains both URLs as substrings, so an
+  // unanchored pattern passes a claim that is false. The pattern has to name the whole page.
+  const lookAlike = [
+    'https://attacker.example/?to=https://github.com/seven-lynx/skipparr/releases',
+    'https://github.com.evil.example/seven-lynx/skipparr/issues',
+  ].join('\n');
+
+  assert.doesNotMatch(lookAlike, RELEASES_URL, 'a redirect wrapper is not the releases page');
+  assert.doesNotMatch(lookAlike, ISSUES_URL, 'a look-alike host is not the issues page');
 });
 
 test("the guide's current version is the version package.json carries, and the release it names", () => {
