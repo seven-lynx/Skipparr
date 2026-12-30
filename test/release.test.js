@@ -1,11 +1,24 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { FetchError } from '../scripts/fetch.mjs';
-import { ReleaseError, bumpVersion, gitCommit, keptPin, namedVersion, packagedGate, runRelease, writtenPin } from '../scripts/release.mjs';
+import {
+  ReleaseError,
+  bumpVersion,
+  dryRun,
+  gitCommit,
+  keptPin,
+  movedChangelog,
+  namedVersion,
+  packagedGate,
+  releaseNotes,
+  runRelease,
+  writtenPin,
+} from '../scripts/release.mjs';
 import { PackageError, NOTICES } from '../scripts/package.mjs';
 import { noticesText } from '../scripts/notices.mjs';
 import { SERVICES, readPin } from '../scripts/upstream.mjs';
@@ -60,7 +73,19 @@ function moved() {
  * before and after. `gateOk: false` is a gate that names one service, `refuse` is the stage
  * that throws instead of answering, and `error` is what it throws.
  */
-function harness(t, { gateOk = true, gateBuiltCode = 0, refuse = null, movement = null, version = null, exists = null, error = null } = {}) {
+function harness(
+  t,
+  {
+    gateOk = true,
+    gateBuiltCode = 0,
+    refuse = null,
+    movement = null,
+    version = null,
+    exists = null,
+    error = null,
+    digest = () => 'a'.repeat(64),
+  } = {},
+) {
   const root = checkout(t);
   const order = [];
   const handed = {};
@@ -136,6 +161,7 @@ function harness(t, { gateOk = true, gateBuiltCode = 0, refuse = null, movement 
       version,
       exists,
       clock: () => new Date('2026-12-20T05:00:00Z'),
+      digest,
       ...collaborators,
     });
   }
@@ -514,4 +540,132 @@ test('a gate that never answers is killed and named, rather than waited on forev
 
   await assert.rejects(packagedGate({ run, timeout: 20 })({ exe, data: 'C:\\temp\\data' }), /did not answer within/);
   assert.equal(made[0].killed, true, 'the child is stopped, not left holding three ports');
+});
+
+test('the notes carry each published file and its own sha256', () => {
+  const digests = [
+    { name: 'Skipparr-0.1.2-win-x64.exe', sha256: 'a'.repeat(64) },
+    { name: 'Skipparr-0.1.2-win-x64.zip', sha256: 'b'.repeat(64) },
+    { name: 'latest.yml', sha256: 'c'.repeat(64) },
+  ];
+
+  const notes = releaseNotes({ version: '0.1.2', pin: pin(), digests });
+
+  for (const { name, sha256 } of digests) {
+    assert.match(
+      notes,
+      new RegExp(`- \`${name}\` - sha256 \`${sha256}\``),
+      `${name} is named with its digest`,
+    );
+  }
+
+  assert.match(notes, /This build is unsigned/, 'and the SmartScreen paragraph is still there');
+  assert.match(notes, /## Radarr\n/, 'the source offer is still there');
+  assert.ok(
+    !releaseNotes({ version: '0.1.2', pin: pin() }).includes('## Files'),
+    'no digests, no section that would claim some',
+  );
+});
+
+test('the changelog block moves under the version being released, and the old entry is untouched', () => {
+  const text = [
+    '# Changelog',
+    '',
+    '## [Unreleased]',
+    '',
+    '### Fixed',
+    '',
+    '- one thing landed.',
+    '',
+    '## [0.1.1] - 2026-12-29',
+    '',
+    '### Fixed',
+    '',
+    '- an older thing.',
+    '',
+  ].join('\n');
+
+  const moved = movedChangelog(text, { version: '0.1.2', day: '2026-12-30' });
+
+  assert.match(
+    moved,
+    /## \[Unreleased\]\n\n## \[0\.1\.2\] - 2026-12-30\n\n### Fixed\n\n- one thing landed\.\n/,
+    'the block sits under the released version',
+  );
+  assert.match(
+    moved,
+    /## \[0\.1\.1\] - 2026-12-29\n\n### Fixed\n\n- an older thing\./,
+    'the previous release is byte for byte what it was',
+  );
+  assert.ok(
+    moved.indexOf('## [Unreleased]') < moved.indexOf('## [0.1.2]'),
+    'and Unreleased is still the first heading',
+  );
+});
+
+test('an empty Unreleased block names that, rather than publishing a heading with nothing under it', () => {
+  const moved = movedChangelog('# Changelog\n\n## [Unreleased]\n\n## [0.1.1] - 2026-12-29\n', {
+    version: '0.1.2',
+    day: '2026-12-30',
+  });
+
+  assert.match(moved, /## \[0\.1\.2\] - 2026-12-30\n\n- No notable changes in this release\./);
+});
+
+test('the release commit carries the changelog heading, and the notes carry what the build produced', async (t) => {
+  const h = harness(t, { digest: () => 'a'.repeat(64) });
+  writeFileSync(
+    join(h.root, 'CHANGELOG.md'),
+    '# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- a thing.\n\n## [0.1.1] - 2026-12-29\n\n- older.\n',
+    'utf8',
+  );
+
+  await h.run();
+
+  const moved = readFileSync(join(h.root, 'CHANGELOG.md'), 'utf8');
+  assert.match(
+    moved,
+    /## \[0\.0\.1\] - 2026-12-20\n\n### Fixed\n\n- a thing\./,
+    'the block moved under the version this run released',
+  );
+  assert.ok(h.handed.commit.files.includes('CHANGELOG.md'), 'and it rides in the same commit as the pin');
+
+  for (const file of ['Skipparr-0.0.1-win-x64.exe', 'Skipparr-0.0.1-win-x64.zip', 'latest.yml']) {
+    assert.match(
+      h.handed.publish.notes,
+      new RegExp(`- \`${file}\` - sha256 \`${'a'.repeat(64)}\``),
+      `${file} is named in the published notes`,
+    );
+  }
+});
+
+test('a refusal before the commit puts the changelog back with the pin', async (t) => {
+  const h = harness(t, { refuse: 'gate-built', digest: () => 'a'.repeat(64) });
+  const before = '# Changelog\n\n## [Unreleased]\n\n- a thing.\n';
+  writeFileSync(join(h.root, 'CHANGELOG.md'), before, 'utf8');
+
+  await assert.rejects(h.run(), ReleaseError);
+
+  assert.equal(readFileSync(join(h.root, 'CHANGELOG.md'), 'utf8'), before, 'a red gate never rewrites the changelog');
+});
+
+test('a dry run hashes the artefacts already built for the version it would release', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'skipparr-dry-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'package.json'), `${JSON.stringify({ name: 'skipparr', version: '0.1.1' }, null, 2)}\n`, 'utf8');
+
+  const out = join(root, 'build', 'artifacts');
+  mkdirSync(out, { recursive: true });
+  for (const name of ['Skipparr-0.1.2-win-x64.exe', 'Skipparr-0.1.2-win-x64.zip']) {
+    writeFileSync(join(out, name), `bytes of ${name}`, 'utf8');
+  }
+
+  const { lines } = dryRun({ root, pin: pin(), version: '0.1.2', clock: () => new Date('2026-12-30T05:00:00Z') });
+  const printed = lines.join('\n');
+
+  for (const name of ['Skipparr-0.1.2-win-x64.exe', 'Skipparr-0.1.2-win-x64.zip']) {
+    const digest = createHash('sha256').update(`bytes of ${name}`).digest('hex');
+    assert.match(printed, new RegExp(`- \`${name}\` - sha256 \`${digest}\``), `${name} is printed with its measured digest`);
+  }
+  assert.match(printed, /This build is unsigned/, 'and the SmartScreen paragraph still rides in the notes');
 });
