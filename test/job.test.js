@@ -89,6 +89,11 @@ test('the job spawn wraps the service in PowerShell with its arguments in the en
     '/data=C:\\Users\\me\\Skipparr\\data\\radarr',
   ]);
   assert.equal(calls[0].options.env.SKIPPARR_JOB_CWD, 'C:\\vendor\\radarr');
+  assert.notEqual(
+    calls[0].options.cwd,
+    'C:\\vendor\\radarr',
+    'the helper compiles outside the service folder, whose .NET Core facades break Add-Type',
+  );
   assert.equal(calls[0].options.windowsHide, true);
   assert.deepEqual(
     calls[0].options.stdio,
