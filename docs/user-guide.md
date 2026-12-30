@@ -376,6 +376,9 @@ normal output goes to stdout.
   did not answer (no answer counts as down); FlareSolverr's LED is dim while
   its toggle is off. Open the log drawer for a misbehaving service, use
   Restart for one service alone, close to tray to keep services running.
+  While a service tab is on screen the strip's right end carries Back,
+  Forward and Refresh, acting on that service's own history; each is disabled
+  when there is nowhere to go, and the three are hidden on Skipparr's page.
 - **FlareSolverr toggle**: the Settings section of Skipparr's own page carries
   one checkbox, off by default. Its tab is in the strip only while the toggle is
   on, so a window that never turned it on offers three service tabs, not four.

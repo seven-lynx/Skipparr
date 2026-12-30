@@ -95,6 +95,25 @@ export const FLARE_TOGGLE_CHANNEL = 'skipparr:flare-toggle';
 /** The one name the preload exposes to our page, and no service view is given it. */
 export const BRIDGE_NAME = 'skipparr';
 
+/**
+ * The three navigation controls a service tab carries, in the order the strip paints them.
+ *
+ * A service's own page is the interface, and the way back through its history is part of using
+ * it. There is no fourth: address bar, home and stop belong to a browser, and this window is not
+ * one.
+ */
+export const NAV_ACTIONS = Object.freeze(['back', 'forward', 'refresh']);
+
+/** The one channel our page may navigate the active service view on: an action, and nothing else. */
+export const NAV_CHANNEL = 'skipparr:nav';
+
+/**
+ * The channel the active view's history arrives on: which service is on screen, and whether the
+ * view has a page behind it or ahead of it. The page paints the three buttons from this and
+ * decides nothing itself.
+ */
+export const NAV_STATE_CHANNEL = 'skipparr:nav-state';
+
 /** Named after the chrome that could not be built, the way `TabsError` is. */
 export class ChromeError extends Error {
   constructor(where, problem) {
@@ -172,12 +191,15 @@ export function chromeBounds(width, height, { log = 0 } = {}) {
  * An id the strip does not carry is refused before either collaborator is called, because a
  * view built for a tab nobody rendered is a view with no button to leave it by.
  */
-export function createChrome({ host, hideAll, flare = false }) {
+export function createChrome({ host, hideAll, navigate, flare = false }) {
   if (host === null || typeof host !== 'object' || typeof host.activate !== 'function') {
     throw new ChromeError('chrome', 'has no tab host to activate');
   }
   if (typeof hideAll !== 'function') {
     throw new ChromeError('chrome', 'has no way to hide the service views');
+  }
+  if (typeof navigate !== 'function') {
+    throw new ChromeError('chrome', 'has no way to navigate a service view');
   }
 
   let tabs = stripTabs({ flare });
@@ -200,6 +222,26 @@ export function createChrome({ host, hideAll, flare = false }) {
     return active;
   }
 
+  /**
+   * One of the three controls, against the service view on screen.
+   *
+   * The view is the host's, by the id this module already presents, so an action can only ever
+   * reach the tab a person is looking at. Our own page has no service history, so asking there
+   * is a refusal rather than a silently ignored click.
+   */
+  function navigateActive(action) {
+    if (!NAV_ACTIONS.includes(action)) {
+      throw new ChromeError('nav', `is not one of ${NAV_ACTIONS.join(', ')} (${action})`);
+    }
+    if (active === CHROME_TAB) {
+      throw new ChromeError('nav', `has no service view on screen (${action})`);
+    }
+
+    navigate(active, action);
+
+    return action;
+  }
+
   return {
     get tabs() {
       return tabs;
@@ -209,6 +251,8 @@ export function createChrome({ host, hideAll, flare = false }) {
     active() {
       return active;
     },
+    /** Back, forward or refresh on the service on screen; Skipparr's own page has none. */
+    navigate: navigateActive,
     /**
      * The FlareSolverr toggle's answer: the optional tab joins the strip when it is on and leaves
      * it when it is off.

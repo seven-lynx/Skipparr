@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
-import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, FLARE_CHANNEL, FLARE_TOGGLE_CHANNEL, LOG_CHANNEL, LOG_HEIGHT, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, WIRING_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
+import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, FLARE_CHANNEL, FLARE_TOGGLE_CHANNEL, LOG_CHANNEL, LOG_HEIGHT, NAV_CHANNEL, NAV_STATE_CHANNEL, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, WIRING_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
@@ -190,6 +190,15 @@ let logOpen = false;
 let relayout = () => {};
 
 /**
+ * Pushes the active view's navigation state to our own page; `attachTabs` fills it in.
+ *
+ * The page has no webContents, so which service is on screen and where its history can go is
+ * read here and handed over. Before the tab host exists there is no service view, and the page's
+ * controls stay hidden.
+ */
+let pushNav = () => {};
+
+/**
  * What the launch answered, once `boot` returned: its rows and the ports it allocated.
  *
  * Held as the promise rather than its value, because the window is up before the services are:
@@ -218,7 +227,7 @@ function place(window, view) {
  * The load is the service's own page. A refusal is the service not listening yet, which is not
  * the window failing, so the rejection is caught and the view keeps the URL it was given.
  */
-function createServiceView(window, tab) {
+function createServiceView(window, tab, onNavigate) {
   const view = new WebContentsView({ webPreferences: viewPreferences(tab) });
   applyPolicy(view.webContents);
   view.setVisible(false);
@@ -227,6 +236,10 @@ function createServiceView(window, tab) {
   view.webContents.loadURL(tab.url).catch(() => {
     // A connection refusal is the service not listening yet. The view keeps its URL.
   });
+
+  // Moving through a service's own pages changes what its Back and Forward may do.
+  view.webContents.on('did-navigate', () => onNavigate());
+  view.webContents.on('did-navigate-in-page', () => onNavigate());
 
   return view;
 }
@@ -246,7 +259,7 @@ function attachTabs(window, ports, flare) {
     ports,
     flare,
     createView(tab) {
-      const view = createServiceView(window, tab);
+      const view = createServiceView(window, tab, () => pushNav());
       shown.push(view);
 
       return view;
@@ -268,11 +281,40 @@ function attachTabs(window, ports, flare) {
   // The drawer's height is part of the layout, so opening it re-places what is on screen.
   relayout = placeShown;
 
+  /** The service on screen, its own history, and whether each of the three controls can act. */
+  pushNav = () => {
+    if (mainWindow !== window || chrome === null) return;
+
+    const active = chrome.active();
+    const service = active === CHROME_TAB ? null : active;
+    const view = service === null ? null : host.view(service);
+    const webContents = view === null || view.webContents.isDestroyed() ? null : view.webContents;
+
+    window.webContents.send(NAV_STATE_CHANNEL, {
+      service,
+      back: webContents !== null && webContents.navigationHistory.canGoBack(),
+      forward: webContents !== null && webContents.navigationHistory.canGoForward(),
+    });
+  };
+
   // Nothing is presented here. The strip is what presents a tab, and until it does, our own page
   // is what the window shows; a view that was never activated was never created either.
   return createChrome({
     host,
     flare,
+    /** The active view's own history; a control on our own page never reaches here. */
+    navigate(service, action) {
+      const view = host.view(service);
+      if (view === null || view.webContents.isDestroyed()) return;
+
+      if (action === 'back') {
+        view.webContents.navigationHistory.goBack();
+      } else if (action === 'forward') {
+        view.webContents.navigationHistory.goForward();
+      } else {
+        view.webContents.reload();
+      }
+    },
     hideAll() {
       for (const view of shown) view.setVisible(false);
     },
@@ -865,6 +907,8 @@ if (process.argv.includes(SELFTEST)) {
           if (chrome !== null) {
             chrome.setFlare(snapshot.enabled === true);
             if (logOpen && mainWindow !== null && !mainWindow.isDestroyed()) pushLog(mainWindow);
+            // A tab that just left the strip took its view with it, so the nav controls follow.
+            pushNav();
           }
 
           if (mainWindow !== null && !mainWindow.isDestroyed()) {
@@ -887,8 +931,24 @@ if (process.argv.includes(SELFTEST)) {
 
         // The drawer names whichever service is now on screen, so it follows an activation.
         if (logOpen) pushLog(mainWindow);
+        // And so do the nav controls: their state is the newly presented view's own history.
+        pushNav();
       } catch (error) {
         console.error(`chrome: ${error.message}`);
+      }
+    });
+
+    // The three nav controls, from our own page and nowhere else. The action names one control,
+    // and the chrome applies it to the service view the strip is presenting - never to another
+    // tab's view, and never on our own page, which has no service history.
+    ipcMain.on(NAV_CHANNEL, (event, action) => {
+      const target = mainWindow;
+      if (target === null || event.sender !== target.webContents || chrome === null) return;
+
+      try {
+        chrome.navigate(action);
+      } catch (error) {
+        console.error(`nav: ${error.message}`);
       }
     });
 
