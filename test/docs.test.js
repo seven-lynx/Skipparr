@@ -47,3 +47,25 @@ test('README points at the published release and a support channel', () => {
     'the guide no longer records a stale README claim',
   );
 });
+
+test("the guide's current version is the version package.json carries, and the release it names", () => {
+  const guide = doc('docs/user-guide.md');
+  const shell = JSON.parse(doc('package.json'));
+  const version = shell.version;
+
+  assert.match(
+    guide,
+    new RegExp(`Current version\\.\\*\\* \`${version.replaceAll('.', '\\.')}\``),
+    `the guide names ${version} as the current version rather than an older one`,
+  );
+  assert.match(
+    guide,
+    new RegExp(`Released install path\\*\\*: \`v${version.replaceAll('.', '\\.')}\``),
+    'and the install path it points at is that version tag',
+  );
+  assert.match(
+    guide,
+    new RegExp(`Skipparr-${version.replaceAll('.', '\\.')}-win-x64\\.exe`),
+    'with the artefact name that release published',
+  );
+});

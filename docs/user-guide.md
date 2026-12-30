@@ -55,10 +55,10 @@ and republishes Skipparr whenever any of the three upstreams ships a release
   exact source commit, and license (`README.md` "Licensing").
 - **Repository URL.** https://github.com/seven-lynx/skipparr (proved by
   `git remote -v`).
-- **Current version.** `0.0.1` in `package.json`; `v0.0.1` is tagged and
+- **Current version.** `0.1.1` in `package.json`; `v0.1.1` is tagged and
   published, with the installer, portable zip and `latest.yml` attached on
-  2026-12-21, and `README.md` points at the releases page for the install path
-  (`gh release view v0.0.1`).
+  2026-12-29, and `README.md` points at the releases page for the install path
+  (`gh release view v0.1.1`).
 
 ## 2. Install and requirements
 
@@ -125,24 +125,25 @@ node scripts/notices.mjs --check
 node scripts/badges.mjs --check
 # ok   2 badge(s) current                  (exit 0)
 
-node scripts/release.mjs --dry-run --first 0.1.0
+node scripts/release.mjs --dry-run --first 0.1.2
 ```
 
 The dry-run printed (nothing written, no network for `--first`):
 
 ```text
-would release 0.1.0 (the shell says 0.0.1), pin generated 2026-12-21
+would release 0.1.2 (the shell says 0.1.1), pin generated 2026-12-30
 would download 3 pinned archives:
   radarr   Radarr.master.7.1.2.11103.windows-core-x64.zip
   sonarr   Sonarr.main.4.0.20.3014.win-x64.zip
   prowlarr Prowlarr.master.3.2.1.5871.windows-core-x64.zip
 would build:
-  Skipparr-0.1.0-win-x64.exe
-  Skipparr-0.1.0-win-x64.zip
+  Skipparr-0.1.2-win-x64.exe
+  Skipparr-0.1.2-win-x64.zip
 would start, before anything is published:
   win-unpacked\Skipparr.exe --selftest
+sha256 is computed from the built bytes: no 0.1.2 artefact is in ...\build\artifacts yet
 would publish these notes:
-# Skipparr 0.1.0
+# Skipparr 0.1.2
 ...
 ```
 
@@ -282,7 +283,7 @@ normal output goes to stdout.
   names the version for a first release. Usage exit 2 when neither `--publish`
   nor `--dry-run` is given, or when `--first` has no value. Without `--first`,
   both modes read the three feeds first (network); with `--first`, the feeds
-  are not read and only the gate decides. Real `--dry-run --first 0.1.0`
+  are not read and only the gate decides. Real `--dry-run --first 0.1.2`
   output is in [section 3](#3-quick-start).
 - **`notices.mjs [--check]`** - write `THIRD-PARTY-NOTICES.md` from the pin
   (default, says `wrote` or `unchanged`, exit 0), or `--check` (exit 0
@@ -308,7 +309,7 @@ normal output goes to stdout.
   watcher, the hand-pin procedure, and tests (`docs/plan.md` "The pin").
   FlareSolverr's pin is `app/services/flaresolverr.json`, kept out of this file
   so the release pipeline and its notices stay on the three bundled programs.
-- **`package.json`** - Skipparr's own version (0.0.1), `main`
+- **`package.json`** - Skipparr's own version (0.1.1), `main`
   (`app/main.mjs`), pinned electron devDependency.
 - **`skipparr.json`** under `%LOCALAPPDATA%\Skipparr` - wizard done fact,
   saved plan (no credentials), start-at-login, and `flaresolverrEnabled`
@@ -335,7 +336,7 @@ normal output goes to stdout.
   `YYYY-MM-DD`. Exactly three apps, no others.
 - **`manifest.json`** (assembled tree) - real example from
   `build/Skipparr/manifest.json` (abridged): `name: skipparr`,
-  `version: 0.0.1`, `pin: 2026-12-21`, `parts: [app, package.json, vendor,
+  `version: 0.1.1`, `pin: 2026-12-30`, `parts: [app, package.json, vendor,
   licenses, THIRD-PARTY-NOTICES.md]`, and per app `version`, `asset`,
   `sha256`, `commit`, `exe: vendor/<s>/<S>.exe`, `licence`,
   `licenceSha256`, `band` (null means self-contained).
@@ -343,7 +344,7 @@ normal output goes to stdout.
   key, in the order BindAddress, Port, LaunchBrowser, ApiKey,
   UpdateMechanism, UpdateAutomatically, AnalyticsEnabled
   (`app/services/layout.mjs` `configXml`).
-- **`latest.yml`** (update feed) - first fact is `version: 0.0.1`, then a
+- **`latest.yml`** (update feed) - first fact is `version: 0.1.1`, then a
   `files` list with url, sha512, size (`build/artifacts/latest.yml`).
 - **`THIRD-PARTY-NOTICES.md`** - rendered from the pin: one section per
   program with repository, version, source commit, Windows archive, license.
@@ -476,9 +477,9 @@ refused run's data directory for reading.
 - **Uninstall/cleanup**: delete `%LOCALAPPDATA%\Skipparr` (state and service
   data); the NSIS install carries `Uninstall Skipparr.exe` beside the
   executable (`app/updater.mjs` `isPortable` detects it).
-- **Released install path**: `v0.0.1` is published on GitHub with
-  `Skipparr-0.0.1-win-x64.exe`, `Skipparr-0.0.1-win-x64.zip` and `latest.yml`
-  (`gh release view v0.0.1`, published 2026-12-21), and `README.md` links the
+- **Released install path**: `v0.1.1` is published on GitHub with
+  `Skipparr-0.1.1-win-x64.exe`, `Skipparr-0.1.1-win-x64.zip` and `latest.yml`
+  (`gh release view v0.1.1`, published 2026-12-29), and `README.md` links the
   releases page for that path.
 
 ## 11. For skill authors
@@ -510,8 +511,8 @@ Re-check table: the assertion, and how to re-prove it.
 | Assertion | Evidence |
 |---|---|
 | Repo URL | `git remote -v` -> `origin https://github.com/seven-lynx/skipparr.git` |
-| Version 0.0.1 | `package.json` `"version": "0.0.1"`; `git tag --list` -> `v0.0.1` |
-| v0.0.1 published | `gh release view v0.0.1` -> installer, zip and `latest.yml` attached, published 2026-12-21 |
+| Version 0.1.1 | `package.json` `"version": "0.1.1"`; `git tag --list` -> `v0.1.1` |
+| v0.1.1 published | `gh release view v0.1.1` -> installer, zip and `latest.yml` attached, published 2026-12-29 |
 | License GPL-3.0-only | `package.json` `"license": "GPL-3.0-only"` |
 | Node floor 22 | `package.json` `"engines": {"node": ">=22"}`; `node --version` -> `v24.24.0` |
 | Three services, order | `scripts/upstream.mjs:15` `SERVICES = ['radarr','sonarr','prowlarr']` |
@@ -528,7 +529,7 @@ Re-check table: the assertion, and how to re-prove it.
 | Pin reads clean | `node scripts/upstream.mjs --check` -> `ok - 3 pins, generated 2026-12-21` (exit 0) |
 | Notices in sync | `node scripts/notices.mjs --check` -> `THIRD-PARTY-NOTICES.md is the pin's own rendering` (exit 0) |
 | Badges current | `node scripts/badges.mjs --check` -> `ok   2 badge(s) current` (exit 0) |
-| Dry-run writes nothing, no network with `--first` | `node scripts/release.mjs --dry-run --first 0.1.0` -> `would release 0.1.0 (the shell says 0.0.1)...` (exit 0) |
+| Dry-run writes nothing, no network with `--first` | `node scripts/release.mjs --dry-run --first 0.1.2` -> `would release 0.1.2 (the shell says 0.1.1)...` (exit 0) |
 | Usage exit code 2 | `node scripts/runtime.mjs` -> `usage: node scripts/runtime.mjs <exe>...` (exit 2); `node scripts/release.mjs` -> `usage: ...` (exit 2) |
 | `--help` exit 0 | `node scripts/notices.mjs --help` -> usage text (exit 0) |
 | Suite state in this sandbox | `npm test` -> 483 tests, 483 pass with normal Windows TEMP; under the agent TEMP the package-tree rename hits the documented EPERM (see note) |
