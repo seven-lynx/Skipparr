@@ -91,11 +91,13 @@ test('the actions are pinned by tag, and the job gets exactly what it needs', ()
   assert.match(text, /^ {2}analyze:\s*$/m);
 });
 
-test('the alert ledger covers all thirteen alerts, one row each, with a rule and a place', () => {
+test('the alert ledger covers every alert main has filed, one row each, with a rule and a place', () => {
   const found = rows();
   const numbers = found.map((row) => Number(row['#'])).sort((a, b) => a - b);
 
-  assert.deepEqual(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], 'thirteen alerts, 1 through 13, once each');
+  // 1 through 13 are the first analysis; 15 is the guard that closed 12 and 13, filed by the run on
+  // main at c2a59df. 14 was a second filing of alert 1 and is not a separate finding.
+  assert.deepEqual(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15], 'fourteen rows, no number twice');
   for (const row of found) {
     assert.ok(RULES.has(row.rule), `alert ${row['#']} names a rule this tree knows: ${row.rule}`);
     assert.match(
@@ -119,10 +121,10 @@ test('every row carries a verdict, and a dismissal carries its code-scanning rea
   }
 });
 
-test('the four fixed alerts are the four the branch fixed, and none is claimed twice', () => {
+test('the fixed alerts are the five the branches fixed, and none is claimed twice', () => {
   const fixed = rows().filter((row) => row.verdict === 'fixed').map((row) => Number(row['#']));
 
-  assert.deepEqual(fixed.sort((a, b) => a - b), [1, 2, 12, 13], 'the doc patterns, the tag filter, the release URL');
+  assert.deepEqual(fixed.sort((a, b) => a - b), [1, 2, 12, 13, 15], 'the doc patterns, the tag filter, the release URL, the guard');
 });
 
 test('the ledger says nothing was dismissed in GitHub, because the owner decides that', () => {
