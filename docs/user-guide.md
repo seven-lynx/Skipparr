@@ -203,8 +203,11 @@ upstream.json (authored pin)
   and starts the binary through the same supervisor on preferred port 8191
   (17000-17999 fallback), then registers a Prowlarr indexer proxy named
   `FlareSolverr` pointing at `http://127.0.0.1:<port>/`
-  (`app/services/wiring.mjs`). Turning it off or quitting removes that proxy
-  and stops the process. A failed install shows the error, stops anything
+  (`app/services/wiring.mjs`). A FlareSolverr already answering on 8191 is
+  adopted the way the bundled three are: the toggle reads `running`, skips the
+  install, spawns nothing, and registers the same proxy at that port. Turning it
+  off or quitting removes that proxy, and stops only a process Skipparr itself
+  started. A failed install shows the error, stops anything
   started, and leaves the toggle off. Its status probe is a GET of
   `http://127.0.0.1:<port>/` expecting `{"msg":"FlareSolverr is ready!",
   "version":...}` instead of `/ping` or `/api/vN/system/status`.
