@@ -1,4 +1,4 @@
-import { TABS } from './tabs.mjs';
+import { shownTabs } from './tabs.mjs';
 
 /**
  * Our own chrome: the strip across the top, the bar along the bottom, the rectangle a service
@@ -108,10 +108,11 @@ export class ChromeError extends Error {
  * The strip's buttons, in the order a user reads them: Skipparr first, then one per service.
  *
  * The labels and the service order are the tab model's, so the strip and the views it presents
- * cannot name two different sets of services.
+ * cannot name two different sets of services. The optional fourth rides with its toggle: a
+ * FlareSolverr nobody turned on owns no button, and so owns no view either.
  */
-export function stripTabs() {
-  return [{ id: CHROME_TAB, label: 'Skipparr' }, ...TABS.map(({ id, label }) => ({ id, label }))];
+export function stripTabs({ flare = false } = {}) {
+  return [{ id: CHROME_TAB, label: 'Skipparr' }, ...shownTabs({ flare }).map(({ id, label }) => ({ id, label }))];
 }
 
 /** A pixel count, refused rather than floored: a view placed on a guess is a view in the wrong spot. */
@@ -171,7 +172,7 @@ export function chromeBounds(width, height, { log = 0 } = {}) {
  * An id the strip does not carry is refused before either collaborator is called, because a
  * view built for a tab nobody rendered is a view with no button to leave it by.
  */
-export function createChrome({ host, hideAll }) {
+export function createChrome({ host, hideAll, flare = false }) {
   if (host === null || typeof host !== 'object' || typeof host.activate !== 'function') {
     throw new ChromeError('chrome', 'has no tab host to activate');
   }
@@ -179,8 +180,8 @@ export function createChrome({ host, hideAll }) {
     throw new ChromeError('chrome', 'has no way to hide the service views');
   }
 
-  const tabs = stripTabs();
-  const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+  let tabs = stripTabs({ flare });
+  let byId = new Map(tabs.map((tab) => [tab.id, tab]));
   let active = CHROME_TAB;
 
   function activate(id) {
@@ -200,11 +201,32 @@ export function createChrome({ host, hideAll }) {
   }
 
   return {
-    tabs,
+    get tabs() {
+      return tabs;
+    },
     activate,
     /** The tab last activated; the window opens on our own page, so this starts as Skipparr. */
     active() {
       return active;
+    },
+    /**
+     * The FlareSolverr toggle's answer: the optional tab joins the strip when it is on and leaves
+     * it when it is off.
+     *
+     * A window showing the tab it just stopped carrying comes back to our own page, because a
+     * view behind a button the strip no longer paints has no way out. A service the strip still
+     * carries is left exactly where it was.
+     */
+    setFlare(enabled) {
+      tabs = stripTabs({ flare: enabled === true });
+      byId = new Map(tabs.map((tab) => [tab.id, tab]));
+
+      if (!byId.has(active)) {
+        hideAll();
+        active = CHROME_TAB;
+      }
+
+      return tabs;
     },
   };
 }

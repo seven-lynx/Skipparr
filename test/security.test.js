@@ -268,7 +268,7 @@ test('our chrome loads no URL that is not ours', () => {
     }
   }
 
-  const tabs = tabsFor(PREFERRED);
+  const tabs = tabsFor(PREFERRED, { flare: true });
   assert.equal(tabs.length, 4, 'the three required services and the optional fourth are the whole window');
 
   for (const tab of tabs) {

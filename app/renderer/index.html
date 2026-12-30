@@ -52,6 +52,8 @@
   #strip .tab:hover { color: #d8d8de; }
   #strip .tab:focus-visible { outline: 2px solid #4a7dd8; outline-offset: -2px; }
   #strip .tab[aria-pressed="true"] { background: #22222b; border-color: #26262e; color: #fff; }
+  /* The optional service's tab is in the markup and out of the strip until its toggle is on. */
+  #strip .tab[hidden] { display: none; }
   #statusbar {
     position: fixed;
     inset: 0 0 auto 0;
@@ -248,7 +250,7 @@
     <button type="button" class="tab" data-tab="radarr" aria-pressed="false">Radarr</button>
     <button type="button" class="tab" data-tab="sonarr" aria-pressed="false">Sonarr</button>
     <button type="button" class="tab" data-tab="prowlarr" aria-pressed="false">Prowlarr</button>
-    <button type="button" class="tab" data-tab="flaresolverr" aria-pressed="false">FlareSolverr</button>
+    <button type="button" class="tab" data-tab="flaresolverr" aria-pressed="false" hidden>FlareSolverr</button>
   </nav>
   <!-- The page's panes: the first run's questions, what the plan landed, and the panel about
        this build. The window pushes each of them and this page paints what it is handed, so no
@@ -287,8 +289,16 @@
     const flareSwitch = document.getElementById('flare-toggle');
     const flareState = document.getElementById('flare-state');
     const flareProblem = document.getElementById('flare-problem');
+    const flareTab = strip.querySelector('button[data-tab="flaresolverr"]');
     const pane = document.getElementById('logpane');
     const toggle = document.getElementById('log-toggle');
+
+    /** The pressed button is the user's own statement; which view it presents is the window's. */
+    const press = (id) => {
+      for (const button of strip.querySelectorAll('button[data-tab]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.tab === id));
+      }
+    };
 
     /** Paint the bar from the reports the main process pushes. One function, one container. */
     window.renderStatus = (reports) => {
@@ -326,7 +336,14 @@
       wiring.innerHTML = wiringPane(facts).markup;
     };
 
-    /** Paint the FlareSolverr toggle from the window's snapshot: switch, state word, error line. */
+    /**
+     * Paint the FlareSolverr toggle from the window's snapshot: switch, state word, error line, and
+     * the tab it owns.
+     *
+     * The tab is in the strip only while the toggle is on, and a strip whose pressed button just
+     * left comes back to Skipparr: the window has already put its own page on screen, so the
+     * button that says so is the one a person sees pressed.
+     */
     window.renderFlare = (snapshot) => {
       const shown = flarePane(snapshot);
 
@@ -335,6 +352,9 @@
       flareState.textContent = shown.label;
       flareProblem.textContent = shown.problem;
       flareProblem.hidden = shown.problem === '';
+
+      flareTab.hidden = !shown.enabled;
+      if (!shown.enabled && flareTab.getAttribute('aria-pressed') === 'true') press('skipparr');
     };
 
     /**
@@ -397,13 +417,6 @@
 
       globalThis.skipparr?.answerWizard?.(readAnswers(firstRun));
     });
-
-    /** The pressed button is the user's own statement; which view it presents is the window's. */
-    const press = (id) => {
-      for (const button of strip.querySelectorAll('button[data-tab]')) {
-        button.setAttribute('aria-pressed', String(button.dataset.tab === id));
-      }
-    };
 
     strip.addEventListener('click', (event) => {
       const button = event.target.closest('button[data-tab]');

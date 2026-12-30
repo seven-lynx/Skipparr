@@ -25,9 +25,9 @@ import {
  *
  * Nothing here opens a window. The tab host is a fake, `hideAll` is a counter, and the page and
  * the preload are read as text: the heights the stylesheet paints and the heights the bounds
- * reserve are the same two numbers, and the strip's four buttons are the model's four ids. The
- * page cannot import this module - it is served from the renderer tree and may import nothing
- * outside it - so the drift between the paint and the model is what these reads are for.
+ * reserve are the same two numbers, and the strip's buttons are the model's ids. The page cannot
+ * import this module - it is served from the renderer tree and may import nothing outside it -
+ * so the drift between the paint and the model is what these reads are for.
  */
 
 const PAGE = readFileSync(new URL('../app/renderer/index.html', import.meta.url), 'utf8');
@@ -35,7 +35,7 @@ const PRELOAD = readFileSync(new URL('../app/preload.cjs', import.meta.url), 'ut
 const MAIN = readFileSync(new URL('../app/main.mjs', import.meta.url), 'utf8');
 
 /** A host and a hide that record what an activation asked for, and nothing else. */
-function fakeChrome() {
+function fakeChrome({ flare = false } = {}) {
   const presented = [];
   const hidden = [];
 
@@ -51,18 +51,20 @@ function fakeChrome() {
       hideAll() {
         hidden.push('hidden');
       },
+      flare,
     }),
   };
 }
 
-test('the strip is Skipparr and then one button per service, in tab order', () => {
+test('the strip is Skipparr and the three services, and the optional fourth only while it is on', () => {
   assert.deepEqual(stripTabs(), [
     { id: 'skipparr', label: 'Skipparr' },
     { id: 'radarr', label: 'Radarr' },
     { id: 'sonarr', label: 'Sonarr' },
     { id: 'prowlarr', label: 'Prowlarr' },
-    { id: 'flaresolverr', label: 'FlareSolverr' },
   ]);
+  assert.equal(stripTabs({ flare: true }).length, 5, 'a machine that turned FlareSolverr on sees the fourth tab');
+  assert.deepEqual(stripTabs({ flare: true }).at(-1), { id: 'flaresolverr', label: 'FlareSolverr' });
   assert.equal(stripTabs()[0].id, CHROME_TAB, 'Skipparr is the way back, so it is first');
 });
 
@@ -138,7 +140,7 @@ test('a tab the strip does not carry is refused before either collaborator runs'
 
   assert.throws(
     () => chrome.activate('lidarr'),
-    /tab is not one of skipparr, radarr, sonarr, prowlarr, flaresolverr \(lidarr\)/,
+    /tab is not one of skipparr, radarr, sonarr, prowlarr \(lidarr\)/,
   );
   assert.deepEqual(presented, []);
   assert.deepEqual(hidden, []);
@@ -147,6 +149,40 @@ test('a tab the strip does not carry is refused before either collaborator runs'
   assert.throws(() => createChrome({ host: {}, hideAll: () => {} }), ChromeError);
   assert.throws(() => createChrome({ host: { activate: () => {} } }), ChromeError);
   assert.throws(() => createChrome({ host: { activate: () => {} }, hideAll: 'all' }), ChromeError);
+});
+
+test('the optional tab appears with its toggle and leaves with it, never leaving a hidden tab active', () => {
+  const { chrome, presented, hidden } = fakeChrome();
+
+  assert.throws(
+    () => chrome.activate('flaresolverr'),
+    /tab is not one of skipparr, radarr, sonarr, prowlarr \(flaresolverr\)/,
+    'a disabled FlareSolverr owns no button for the page to send',
+  );
+
+  assert.deepEqual(
+    chrome.setFlare(true).map((tab) => tab.id),
+    ['skipparr', 'radarr', 'sonarr', 'prowlarr', 'flaresolverr'],
+    'turning the toggle on adds the tab',
+  );
+  assert.equal(chrome.activate('flaresolverr'), 'flaresolverr');
+  assert.deepEqual(presented, ['flaresolverr']);
+
+  chrome.setFlare(false);
+  assert.deepEqual(
+    chrome.tabs.map((tab) => tab.id),
+    ['skipparr', 'radarr', 'sonarr', 'prowlarr'],
+    'and turning it off removes it again',
+  );
+  assert.equal(chrome.active(), CHROME_TAB, 'the window comes back to our own page');
+  assert.deepEqual(hidden, ['hidden'], 'and no service view is left on screen');
+  assert.throws(() => chrome.activate('flaresolverr'), ChromeError);
+
+  const service = fakeChrome({ flare: true });
+  service.chrome.activate('radarr');
+  service.chrome.setFlare(false);
+  assert.equal(service.chrome.active(), 'radarr', 'a service the strip still carries stays where it was');
+  assert.deepEqual(service.hidden, [], 'and its view is not hidden');
 });
 
 test("the page paints a status strip, a tab strip, a bar and a drawer at the heights the model reserves", () => {
@@ -164,8 +200,14 @@ test("the page paints a status strip, a tab strip, a bar and a drawer at the hei
   assert.ok(logHeight, 'the page names the height it paints the drawer at');
   assert.equal(Number(logHeight[1]), LOG_HEIGHT, 'the drawer painted is the drawer reserved');
 
-  const ids = [...PAGE.matchAll(/data-tab="([^"]+)"/g)].map(([, id]) => id);
-  assert.deepEqual(ids, stripTabs().map((tab) => tab.id), 'one button per tab, in strip order');
+  const ids = [...PAGE.matchAll(/<button[^>]*data-tab="([^"]+)"/g)].map(([, id]) => id);
+  assert.deepEqual(
+    ids,
+    stripTabs({ flare: true }).map((tab) => tab.id),
+    'one button per tab the strip can carry, in strip order',
+  );
+  assert.match(PAGE, /data-tab="flaresolverr"[^>]*hidden/, 'the optional tab starts hidden on a fresh machine');
+  assert.match(PAGE, /flareTab\.hidden = !shown\.enabled/, 'and is shown exactly while the toggle is on');
   assert.match(PAGE, /globalThis\.skipparr\?\.activate\(/, 'a click asks the window rather than deciding');
 });
 
