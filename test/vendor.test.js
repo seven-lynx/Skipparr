@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -253,6 +253,29 @@ test('a compression method this extractor does not read is refused', (t) => {
     /is compressed with method 12, which this extractor does not read/,
   );
   assert.ok(!existsSync(dir));
+});
+
+test('an extract whose staging rename is locked twice still lands under root/<service>', (t) => {
+  const dir = join(scratch(t, 'vendor'), 'sonarr');
+  const file = wrote(t, 'sonarr.zip', archive([entry('Sonarr/Sonarr.exe', 'binary')]));
+  const waits = [];
+  let locks = 2;
+  const rename = (from, to) => {
+    if (locks > 0) {
+      locks -= 1;
+      const error = new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`);
+      error.code = 'EPERM';
+      throw error;
+    }
+    renameSync(from, to);
+  };
+
+  const { exe } = extractService('sonarr', file, dir, { rename, wait: (ms) => waits.push(ms) });
+
+  assert.equal(exe, join(dir, 'Sonarr.exe'));
+  assert.equal(readFileSync(exe, 'utf8'), 'binary', 'the tree that landed is the archive, not an empty destination');
+  assert.equal(waits.length, 2, 'the lock was waited out twice rather than ignored');
+  assert.ok(!existsSync(`${dir}.staging`), 'and the staging directory moved instead of being left behind');
 });
 
 test('every pin is verified before it is unpacked, and all three land under root/<service>', async (t) => {

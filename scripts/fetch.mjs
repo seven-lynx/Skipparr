@@ -21,6 +21,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 
+import { pause, renameIntoPlace } from './rename.mjs';
 import { EXECUTABLES, SERVICES, readPin } from './upstream.mjs';
 
 /**
@@ -349,9 +350,12 @@ export function serviceRoot(entries) {
  *
  * Extraction writes into a staging directory beside the destination and renames it into place
  * once the exe is there, so a refusal or a crash leaves the previous install whole rather than
- * half replaced. The returned `exe` is the path the supervisor will start.
+ * half replaced. That rename goes through `renameIntoPlace`, because Windows answers `EPERM`
+ * while a scanner or an indexer still holds the directory the extraction just closed - the same
+ * lock `assemble` meets, and the reason a green suite went red on 2026-12-30. The returned `exe`
+ * is the path the supervisor will start.
  */
-export function extractService(service, archive, dir) {
+export function extractService(service, archive, dir, { rename = renameSync, wait = pause } = {}) {
   const exe = EXECUTABLES[service];
   if (exe === undefined) throw new VendorError(service, 'is not one of the three services');
 
@@ -385,7 +389,7 @@ export function extractService(service, archive, dir) {
     }
 
     rmSync(dir, { recursive: true, force: true });
-    renameSync(staging, dir);
+    renameIntoPlace(staging, dir, { rename, wait });
   } catch (error) {
     rmSync(staging, { recursive: true, force: true });
     throw error;
