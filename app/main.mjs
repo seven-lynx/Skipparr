@@ -442,11 +442,17 @@ async function removeFlareProxy() {
   await applyFlareProxy({ enabled: false });
 }
 
-/** Points Prowlarr's FlareSolverr proxy at the port this launch uses, or removes it; a refusal is logged. */
+/**
+ * Points Prowlarr's FlareSolverr proxy at the port this launch uses, or removes it.
+ *
+ * Answers the reason the proxy was not written, or null. A refusal is logged and returned, so the
+ * toggle can paint it beside a running service instead of leaving the reason in a console nobody
+ * watching the window reads.
+ */
 async function applyFlareProxy({ enabled, port = null }) {
   try {
     const launched = launch === null ? null : await launch;
-    if (!launched?.ports?.prowlarr) return;
+    if (!launched?.ports?.prowlarr) return null;
 
     const result = await syncFlaresolverrProxy({
       enabled,
@@ -455,9 +461,17 @@ async function applyFlareProxy({ enabled, port = null }) {
       ...(port === null ? {} : { port }),
       attached: attachedServices(launched),
     });
-    if (!result.ok) console.error(`flaresolverr proxy: ${result.problem}`);
+    if (result.ok) return null;
+
+    const problem = result.problem ?? 'prowlarr did not take the FlareSolverr proxy';
+    console.error(`flaresolverr proxy: ${problem}`);
+
+    return problem;
   } catch (error) {
+    const problem = `prowlarr: ${error.message}`;
     console.error(`flaresolverr proxy: ${error.message}`);
+
+    return problem;
   }
 }
 
@@ -476,9 +490,9 @@ async function startFlare() {
   flarePort = prepared.port;
 
   if (prepared.attach) {
-    await applyFlareProxy({ enabled: true, port: prepared.port });
+    const problem = await applyFlareProxy({ enabled: true, port: prepared.port });
 
-    return { service: 'flaresolverr', state: 'attached', port: prepared.port };
+    return { service: 'flaresolverr', state: 'attached', port: prepared.port, problem };
   }
 
   const supervisor = createSupervisor({
@@ -493,9 +507,11 @@ async function startFlare() {
   running.push(supervisor);
   await supervisor.start();
 
-  await applyFlareProxy({ enabled: true, port: prepared.port });
+  const problem = await applyFlareProxy({ enabled: true, port: prepared.port });
 
-  return supervisor.status();
+  const status = supervisor.status();
+
+  return problem === null ? status : { ...status, problem };
 }
 
 /** Stops FlareSolverr, removes its Prowlarr proxy first, and takes it off the quit path. */

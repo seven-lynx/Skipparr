@@ -115,9 +115,12 @@ export function createFlareToggle({
         await ensure();
       }
 
-      await start();
+      const started = await start();
       state = 'running';
-      problem = null;
+      // A starter that answered with a problem, and did not throw, kept the service up and lost
+      // something else on the way - Prowlarr refusing the proxy is one. The window says running
+      // and the reason rides beside it, because "running" over a missing proxy is half a feature.
+      problem = typeof started?.problem === 'string' && started.problem.trim() !== '' ? started.problem.trim() : null;
       return notify();
     } catch (error) {
       problem = error?.message ?? String(error);
