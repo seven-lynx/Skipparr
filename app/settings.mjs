@@ -56,14 +56,17 @@ export function writeFlareEnabled({ root, enabled, write = writeState } = {}) {
  *
  * `set(true)` persists on, sets `installing`, awaits the installer and then the starter; a
  * failure there surfaces the error, puts the switch back off on disk and stops anything the
- * starter may have left running. `set(false)` persists off and stops what was started without
- * asking the installer or starter anything. `resume()` replays a remembered on at launch.
+ * starter may have left running. A FlareSolverr that already answers its own ping is adopted:
+ * there is nothing to install, so the starter is asked to adopt it instead. `set(false)` persists
+ * off and stops what was started without asking the installer or starter anything. `resume()`
+ * replays a remembered on at launch.
  */
 export function createFlareToggle({
   root,
   ensure,
   start,
   stop,
+  alreadyRunning = async () => false,
   persist = writeFlareEnabled,
   read = readFlareEnabled,
   onChange = () => {},
@@ -103,8 +106,15 @@ export function createFlareToggle({
     notify();
 
     try {
-      log('flaresolverr: installing');
-      await ensure();
+      const running = await alreadyRunning();
+
+      if (running) {
+        log('flaresolverr: adopting the instance already answering');
+      } else {
+        log('flaresolverr: installing');
+        await ensure();
+      }
+
       await start();
       state = 'running';
       problem = null;

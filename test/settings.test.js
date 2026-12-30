@@ -93,6 +93,22 @@ test('toggle on calls the installer then the starter, and remembers on across a 
   assert.equal(resumed.state, 'running');
 });
 
+test('an instance already answering is adopted: running, and nothing is installed', async (t) => {
+  const root = scratch(t, 'attach');
+  const order = [];
+  const toggle = createFlareToggle({
+    root,
+    ...fakeActors(order),
+    alreadyRunning: async () => true,
+  });
+
+  const snapshot = await toggle.set(true);
+
+  assert.deepEqual(order, ['start'], 'no 360 MB install: the running instance is adopted');
+  assert.deepEqual(snapshot, { enabled: true, state: 'running', problem: null });
+  assert.equal(readFlareEnabled({ root }), true);
+});
+
 test('a failed install surfaces error, stops anything started, and leaves the toggle off on disk', async (t) => {
   const root = scratch(t, 'error');
   const order = [];
@@ -178,4 +194,6 @@ test('the window and the preload carry the toggle on the chrome channels, and th
   assert.match(main, /createFlareToggle\(/);
   assert.match(main, /ensureInstall\(/);
   assert.match(main, /FLARE_TOGGLE_CHANNEL/);
+  assert.match(main, /alreadyRunning:/, 'the toggle asks the port before it downloads anything');
+  assert.match(main, /prepared\.attach/, 'an instance already answering is adopted, not spawned');
 });

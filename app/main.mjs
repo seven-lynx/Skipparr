@@ -27,7 +27,7 @@ import { workingSetBytes } from './memory.mjs';
 import { report, runAppSelftest } from './selftest.mjs';
 import { createFlareToggle } from './settings.mjs';
 import { EXECUTABLE as FLARESOLVERR_EXE, ensureInstall } from './services/flaresolverr.mjs';
-import { prepareService } from './services/layout.mjs';
+import { PREFERRED, prepareService } from './services/layout.mjs';
 import { pollServices } from './services/poll.mjs';
 import { ping as statusPing } from './services/status.mjs';
 import { createSupervisor } from './services/supervisor.mjs';
@@ -439,14 +439,20 @@ function createAppTray() {
 
 /** Removes the Prowlarr FlareSolverr proxy when there is a Prowlarr to ask; a refusal is logged. */
 async function removeFlareProxy() {
+  await applyFlareProxy({ enabled: false });
+}
+
+/** Points Prowlarr's FlareSolverr proxy at the port this launch uses, or removes it; a refusal is logged. */
+async function applyFlareProxy({ enabled, port = null }) {
   try {
     const launched = launch === null ? null : await launch;
     if (!launched?.ports?.prowlarr) return;
 
     const result = await syncFlaresolverrProxy({
-      enabled: false,
+      enabled,
       root: ROOT,
       ports: launched.ports,
+      ...(port === null ? {} : { port }),
       attached: attachedServices(launched),
     });
     if (!result.ok) console.error(`flaresolverr proxy: ${result.problem}`);
@@ -458,12 +464,23 @@ async function removeFlareProxy() {
 /**
  * Starts FlareSolverr alone: its directory and port come from the layout, and its supervisor is
  * the one the bundled services use. It is registered for the quit path like the rest.
+ *
+ * A port another FlareSolverr already answers on is an install this product does not own: it is
+ * adopted the way the bundled three are, never spawned and never registered, so turning the
+ * toggle off removes the proxy without stopping a process nobody here started.
  */
 async function startFlare() {
   if (flareSupervisor !== null) return flareSupervisor.status();
 
   const prepared = await prepareService({ service: 'flaresolverr', root: ROOT, probe: probePort });
   flarePort = prepared.port;
+
+  if (prepared.attach) {
+    await applyFlareProxy({ enabled: true, port: prepared.port });
+
+    return { service: 'flaresolverr', state: 'attached', port: prepared.port };
+  }
+
   const supervisor = createSupervisor({
     service: 'flaresolverr',
     exe: join(prepared.dir, FLARESOLVERR_EXE),
@@ -476,21 +493,7 @@ async function startFlare() {
   running.push(supervisor);
   await supervisor.start();
 
-  try {
-    const launched = launch === null ? null : await launch;
-    if (launched?.ports?.prowlarr) {
-      const result = await syncFlaresolverrProxy({
-        enabled: true,
-        root: ROOT,
-        ports: launched.ports,
-        port: prepared.port,
-        attached: attachedServices(launched),
-      });
-      if (!result.ok) console.error(`flaresolverr proxy: ${result.problem}`);
-    }
-  } catch (error) {
-    console.error(`flaresolverr proxy: ${error.message}`);
-  }
+  await applyFlareProxy({ enabled: true, port: prepared.port });
 
   return supervisor.status();
 }
@@ -827,6 +830,7 @@ if (process.argv.includes(SELFTEST)) {
         ensure: () => ensureInstall({ root: ROOT, log: (line) => console.log(line) }),
         start: startFlare,
         stop: stopFlare,
+        alreadyRunning: async () => (await probePort(PREFERRED.flaresolverr)) === 'service',
         onChange: (snapshot) => {
           if (mainWindow !== null && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send(FLARE_CHANNEL, snapshot);

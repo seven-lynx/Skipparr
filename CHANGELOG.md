@@ -4,6 +4,13 @@ Notable changes to Skipparr, newest first.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The FlareSolverr toggle adopts an instance that is already running.** When something already
+  answers on 8191, switching FlareSolverr on reads `running` and installs nothing; the Prowlarr
+  `FlareSolverr` proxy points at that port, and switching it off removes the proxy without
+  stopping a process Skipparr did not start. Proved by `node --test test/settings.test.js`.
+
 ## [0.1.1] - 2026-12-29
 
 ### Fixed
