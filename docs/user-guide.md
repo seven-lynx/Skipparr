@@ -403,9 +403,10 @@ normal output goes to stdout.
   the feed carries the signed bytes' hash and post-processing makes the
   artifact and the manifest disagree.
 - **Set `publisherName` explicitly.** `win.signtoolOptions.publisherName` (the
-  electron-builder 26 spelling of the publisher pin) is set to `seven-lynx`,
-  and the GitHub publish config carries the same `publisherName` into
-  `app-update.yml`. No certificate is used today; if one is bought,
+  electron-builder 26 spelling of the publisher pin) is set to `seven-lynx`. The schema
+  types `publish[].publisherName` as `array|null` and refuses a string there, so the
+  GitHub publish entry carries only `provider`, `owner` and `repo`, and `app-update.yml`
+  is written without a publisher name. No certificate is used today; if one is bought,
   electron-updater refuses an NSIS update whose Authenticode signer does not match
   that pinned name, so keep the certificate subject aligned.
 - **SHA-256 with an RFC 3161 timestamp.** The build config sets

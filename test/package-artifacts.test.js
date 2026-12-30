@@ -164,7 +164,7 @@ test('the build stays on NSIS and pins publisher, SHA-256 and an RFC 3161 timest
     { target: 'zip', arch: ['x64'] },
   ], 'NSIS is the only auto-updatable Windows target; the zip stays the manual artefact');
   assert.equal(config.win.signtoolOptions.publisherName, PUBLISHER_NAME, 'publisherName is explicit');
-  assert.equal(config.publish[0].publisherName, PUBLISHER_NAME, 'and travels into app-update.yml');
+  assert.equal(config.publish[0].publisherName, undefined, 'and never in publish, where electron-builder 26 types it array|null');
   assert.deepEqual(config.win.signtoolOptions.signingHashAlgorithms, ['sha256'], 'SHA-256, not SHA-1');
   assert.equal(config.win.signtoolOptions.rfc3161TimeStampServer, TIMESTAMP_SERVER);
   assert.equal(config.win.verifyUpdateCodeSignature, true, 'electron-updater checks the pinned signer');

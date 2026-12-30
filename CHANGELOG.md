@@ -4,6 +4,8 @@ Notable changes to Skipparr, newest first.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-29
+
 ### Added
 
 - **Optional FlareSolverr service with an in-app toggle.** FlareSolverr 3.5.2 is pinned in

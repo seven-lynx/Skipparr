@@ -506,9 +506,10 @@ export function builderConfig(manifest, { tree, out, electronDist = null }) {
       ...(typeof electronDist === 'string' && electronDist !== '' ? { electronDist } : {}),
       // Named rather than inferred, so the update information is written whether or not a token is in
       // the environment; `--publish never` on the command line is what keeps it from being uploaded.
-      // `publisherName` travels into app-update.yml so electron-updater verifies the signer against
-      // the same identity `win.signtoolOptions.publisherName` pins for signing.
-      publish: [{ provider: 'github', ...FEED_REPO, publisherName: PUBLISHER_NAME }],
+      // Only keys this builder's schema types are allowed here: `publisherName` at this level is
+      // typed `array|null` by electron-builder 26.18.0, and a string there fails validation before
+      // a single file is read. The publisher pin lives on `win.signtoolOptions.publisherName`.
+      publish: [{ provider: 'github', ...FEED_REPO }],
       win: {
         target: [
           { target: 'nsis', arch: ['x64'] },
