@@ -365,7 +365,11 @@ normal output goes to stdout.
   client (`app/services/wiring.mjs` `PROVISION_ORDER`). The wiring screen
   reads all three back and names any piece outstanding.
 - **Daily loop**: launch Skipparr (single instance), click a tab to see that
-  service, and read the status strip fixed across the top above the tab strip:
+  service, and read the status strip fixed across the top above the tab strip.
+  Skipparr's own page carries a services panel under the wiring screen: one row
+  per service with the version it reported about itself, whether it is running
+  or not answering, and its health list in words (`app/renderer/services.js`).
+  The strip itself reads:
   four LEDs for Radarr, Sonarr, Prowlarr and FlareSolverr, one version slot per
   service, repainted every 5 s (`app/main.mjs:130` `POLL_MS = 5_000`). A
   green LED is ok, amber is a warning, and red is an error or a service that
