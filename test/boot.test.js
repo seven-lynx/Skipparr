@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { boot, probePort } from '../app/boot.mjs';
+import { attachedConfig, prepareService } from '../app/services/layout.mjs';
 
 /**
  * A launch, driven without a service, a window or a socket.
@@ -251,6 +252,79 @@ test('a service already answering on its port is adopted, not started', async (t
   assert.equal(launched.services[0].state, 'attached');
   assert.equal(launched.services[0].attach, true);
   assert.equal(launched.ok, true, 'an install to attach to is not a refusal');
+});
+
+/**
+ * A `config.xml` the way an install somebody else runs writes one: loopback, its port, its key.
+ *
+ * The directory is a scratch one, never a real install's: the suite reads no key a person owns.
+ */
+function installed(t, name, { port, apiKey: key }) {
+  const base = scratch(t, `install-${name}-`);
+  mkdirSync(join(base, name), { recursive: true });
+  writeFileSync(
+    join(base, name, 'config.xml'),
+    `<Config>\n  <BindAddress>127.0.0.1</BindAddress>\n  <Port>${port}</Port>\n  <ApiKey>${key}</ApiKey>\n</Config>\n`,
+  );
+
+  return base;
+}
+
+/** The locator the layout asks, pointed at a scratch data directory instead of this machine's. */
+function located(programData) {
+  return (service) => attachedConfig(service, { env: { ProgramData: programData } });
+}
+
+/** The key a scratch install of Radarr wrote for itself; a fake, and never a machine's. */
+const OWNER_KEY = 'radarr-owner-key';
+
+test('an attached service is wired with the key its own config holds, and none is written for it', async (t) => {
+  const root = scratch(t, 'root');
+  const programData = installed(t, 'Radarr', { port: 7878, apiKey: OWNER_KEY });
+  const fleetOf = fleet();
+
+  const launched = await boot({
+    tree: tree(t),
+    root,
+    probe: async (port) => (port === 7878 ? 'service' : 'free'),
+    prepare: prepareService,
+    locate: located(programData),
+    supervisor: fleetOf.supervisor,
+  });
+
+  const radarr = launched.services[0];
+  assert.equal(radarr.state, 'attached', 'a running install is adopted, not started');
+  assert.equal(radarr.apiKey, OWNER_KEY, 'the key is the one the running Radarr wrote for itself');
+  assert.equal(radarr.problem, null, 'an attach with a key to use has nothing to report');
+  assert.equal(
+    existsSync(join(root, 'data', 'radarr', 'config.xml')),
+    false,
+    'no config.xml is invented for a service this product does not own',
+  );
+  assert.deepEqual(launched.services.map((row) => row.state), ['attached', 'running', 'running']);
+});
+
+test('an attached service with no key to read is named, and the launch carries on', async (t) => {
+  const root = scratch(t, 'root');
+  const programData = scratch(t, 'emptydata');
+  const fleetOf = fleet();
+
+  const launched = await boot({
+    tree: tree(t),
+    root,
+    probe: async (port) => (port === 7878 ? 'service' : 'free'),
+    prepare: prepareService,
+    locate: located(programData),
+    supervisor: fleetOf.supervisor,
+  });
+
+  const radarr = launched.services[0];
+  assert.equal(radarr.state, 'attached', 'the install is still adopted: it is running either way');
+  assert.equal(radarr.apiKey, null, 'no key is made up for it');
+  assert.match(radarr.problem, /radarr API key is required because Radarr is already running/);
+  assert.match(radarr.problem, /start Radarr once from its own install/, 'the row says how to give the key');
+  assert.deepEqual(launched.refused, [], 'a missing key is not a failed service');
+  assert.deepEqual(launched.services.map((row) => row.state), ['attached', 'running', 'running']);
 });
 
 test('a prepare that refuses is a named row, with no port invented for it', async (t) => {

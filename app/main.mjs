@@ -390,6 +390,7 @@ async function pushWiring(window, plan) {
   const back = await readWiringBack({
     root: ROOT,
     ports: launched?.ports,
+    attached: attachedServices(launched),
     mediaRoot: plan?.mediaRoot ?? null,
     clientKind: plan?.downloadClient?.kind ?? null,
   });
@@ -442,7 +443,12 @@ async function removeFlareProxy() {
     const launched = launch === null ? null : await launch;
     if (!launched?.ports?.prowlarr) return;
 
-    const result = await syncFlaresolverrProxy({ enabled: false, root: ROOT, ports: launched.ports });
+    const result = await syncFlaresolverrProxy({
+      enabled: false,
+      root: ROOT,
+      ports: launched.ports,
+      attached: attachedServices(launched),
+    });
     if (!result.ok) console.error(`flaresolverr proxy: ${result.problem}`);
   } catch (error) {
     console.error(`flaresolverr proxy: ${error.message}`);
@@ -478,6 +484,7 @@ async function startFlare() {
         root: ROOT,
         ports: launched.ports,
         port: prepared.port,
+        attached: attachedServices(launched),
       });
       if (!result.ok) console.error(`flaresolverr proxy: ${result.problem}`);
     }
@@ -546,6 +553,20 @@ async function startServices(window) {
 }
 
 /**
+ * The services this launch adopted rather than started, named for the wiring layer.
+ *
+ * `boot` is the only place that knows a service already answered on its port, and wiring cannot
+ * tell an adopted service from one of ours by reading a file: a root an earlier build wrote holds
+ * a config for both. So the launch states which services it does not own, and their keys come
+ * from their own install rather than from the file under this one.
+ */
+function attachedServices(launched) {
+  return launched === null
+    ? []
+    : launched.services.filter((row) => row.attach === true).map((row) => row.service);
+}
+
+/**
  * Executes the plan the first run answered, against the services this launch started.
  *
  * The order is the wiring layer's, not the order a person answered: Prowlarr's applications,
@@ -562,7 +583,7 @@ async function startServices(window) {
 async function runPlan(window, plan) {
   const launched = launch === null ? null : await launch;
 
-  const wired = await provisionFromPlan({ root: ROOT, ports: launched?.ports, plan });
+  const wired = await provisionFromPlan({ root: ROOT, ports: launched?.ports, plan, attached: attachedServices(launched) });
 
   for (const row of wired.rows) {
     if (row.ok === false) console.error(`wiring ${row.step}: ${row.problem}`);

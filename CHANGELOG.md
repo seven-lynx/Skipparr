@@ -4,6 +4,15 @@ Notable changes to Skipparr, newest first.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A service that is already running is wired with its own key.** When Radarr, Sonarr or
+  Prowlarr already answers on its port, `boot` adopts it; `prepareService` no longer seeds a
+  config.xml and a made-up ApiKey for it, and the wiring reads the key from that install's own
+  `config.xml`. A service whose key cannot be read is named in the wiring screen with what to do
+  about it, and the other services are still wired. Nothing is written to, or restarted in, an
+  adopted install. Proved by `node --test test/boot.test.js`.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added
