@@ -16,6 +16,7 @@ owner approves, and the alert is closed by a person, not by a commit.
 | 13 | `js/regex/missing-regexp-anchor` | `test/docs.test.js:42` | fixed | the issues-page pattern, the same |
 | 1 | `js/bad-tag-filter` | `test/wiring-readback.test.js:344` | fixed | the tag filter read `<script>` and not `<SCRIPT>`, and `escapeText` preserves case |
 | 2 | `js/file-access-to-http` | `app/services/flaresolverr.mjs:336` | fixed | the release URL was built from the pin's `asset` without refusing a separator in it |
+| 15 | `js/regex/missing-regexp-anchor` | `test/codeql.test.js:147` | fixed | a guard for alerts 12 and 13 spelled the URL as a literal, so the check carried the defect it forbids |
 
 `fixed` here means a commit changed the code, not that a scanner agreed. For that, the number the
 next analysis of `main` reports is the only evidence, and it is in "What the merge proved" below.
@@ -47,8 +48,14 @@ the same finding and not a new one.
 Alerts 12 and 13 came back because the old unanchored patterns were left in `test/docs.test.js` as a
 red-first witness. Alert 1 came back as alert 14 for the same reason: `<script>` without `i` is the
 defect, and keeping it as "the spelling the old assertions carried" shipped a second copy of it.
-That is the mistake this page now records instead of making: a witness that carries the defect is
-the defect, and the red-first proof belongs in the message or in a fixture, never in a second pattern.
+That is the mistake this page records instead of making: a witness that carries the defect is the
+defect, and the red-first proof belongs in the message, never in a second pattern.
+
+After #55 merged (`c2a59df`, run 52865420207, success) the same command printed **10**: alerts 12,
+13 and 14 gone, and alert **15** filed - the guard that keeps them gone spelled the URL as a string
+literal, and a scanner reads that as the pattern it forbids. `24-codeql-guard-carries-its-pattern`
+composes the text at run time; the count after it merges is the number this page is waiting for, and
+it is the next analysis of `main` that says so, not this sentence.
 
 ## The eight that are check-then-use in a script the person runs
 
