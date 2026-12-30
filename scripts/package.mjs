@@ -306,6 +306,43 @@ function shellVersion(file) {
 }
 
 /**
+ * A pause that is a pause: the thread waits, it does not spin a loop that keeps a core warm while
+ * Windows decides a directory is free.
+ */
+export function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * `renameSync`, with a retry while Windows holds the directory.
+ *
+ * `assemble` renames its staging tree into place, and Windows answers `EPERM` intermittently when
+ * TEMP sits inside the checkout - a scanner, an indexer or this repository's own watcher holding a
+ * handle for a moment after the copy closed it. Measured on 2026-12-29: one suite run 482 pass /
+ * 1 fail, another 4 fail, and 483/483 with TEMP outside the checkout. The rename itself is atomic;
+ * the retry is for the handle somebody else has not let go of yet.
+ *
+ * Only `EPERM` is retried and only a few times. A missing directory fails on the first look and
+ * will fail on the last one too, and an unbounded retry in a build that runs on a schedule is a
+ * job that never ends.
+ */
+export function renameIntoPlace(from, to, { rename = renameSync, wait = pause, attempts = 5, delayMs = 120 } = {}) {
+  if (!Number.isInteger(attempts) || attempts < 1) {
+    throw new PackageError('rename', `was given ${JSON.stringify(attempts)} attempts instead of a positive whole number`);
+  }
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      rename(from, to);
+      return;
+    } catch (error) {
+      if (error?.code !== 'EPERM' || attempt >= attempts) throw error;
+      wait(delayMs * attempt);
+    }
+  }
+}
+
+/**
  * The whole tree: verify the pin, read what the vendor directory says, copy the five parts into
  * a staging directory beside the destination, and rename it into place.
  *
@@ -315,7 +352,7 @@ function shellVersion(file) {
  * already there is replaced, never layered onto, so a file a removed step left behind cannot
  * reach a user.
  */
-export function assemble(pin, { root, build, runtime = null }) {
+export function assemble(pin, { root, build, runtime = null, rename = renameSync, wait = pause } = {}) {
   validatePin(pin);
 
   const app = join(root, 'app');
@@ -393,7 +430,7 @@ export function assemble(pin, { root, build, runtime = null }) {
     writeFileSync(join(staging, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 
     rmSync(target, { recursive: true, force: true });
-    renameSync(staging, target);
+    renameIntoPlace(staging, target, { rename, wait });
   } catch (error) {
     rmSync(staging, { recursive: true, force: true });
     throw error;
