@@ -23,6 +23,12 @@ import { join } from 'node:path';
 /** The three services this product owns, and the only names a path may be built from. */
 const SERVICES = ['radarr', 'sonarr', 'prowlarr', 'flaresolverr'];
 
+/** The name each service's installer gives its data directory, on the machine that ran it. */
+const TITLES = Object.freeze({ radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr' });
+
+/** The Windows environment keys a service's installer and its user-mode build put data under. */
+const INSTALL_ROOTS = ['ProgramData', 'APPDATA', 'LOCALAPPDATA'];
+
 /** Loopback, never `*`: nothing here is meant to answer from another machine. */
 const BIND = '127.0.0.1';
 
@@ -114,6 +120,67 @@ export function readConfig(dir) {
   }
 
   return values;
+}
+
+/**
+ * The `config.xml` of a service somebody else started, and the key that service accepts.
+ *
+ * A launched Skipparr seeds its own service's config and knows the key it wrote. A service that
+ * already answered on its own port is not one of ours: it was installed and started by the
+ * person in front of the window, it reads its own `config.xml` out of its own data directory, and
+ * a key this product invented for it is a `401` on every wiring call. So the one key that can be
+ * used is the one already in that file, and this is where it is looked for - the installer's
+ * machine-wide directory first, then the two per-user ones a portable or user-scope build uses.
+ *
+ * Nothing is written, moved or rewritten here: an install that is running is read, never
+ * configured. A file that cannot be read is treated as absent rather than as a refusal, because a
+ * directory this process may not read is a directory that is not this install, and the sentence
+ * carried back names every place that was looked in.
+ */
+export function attachedConfig(service, { env = process.env } = {}) {
+  if (!Object.hasOwn(TITLES, service)) {
+    throw new LayoutError('service', `is not one of ${Object.keys(TITLES).join(', ')} (${service})`);
+  }
+
+  const title = TITLES[service];
+  const dirs = INSTALL_ROOTS.filter((name) => typeof env?.[name] === 'string' && env[name] !== '').map(
+    (name) => join(env[name], title),
+  );
+
+  for (const dir of dirs) {
+    let values;
+    try {
+      values = readConfig(dir);
+    } catch {
+      continue;
+    }
+    if (values === null) continue;
+
+    const key = values.ApiKey;
+    if (typeof key === 'string' && key !== '') {
+      return { service, dirs, dir, file: join(dir, 'config.xml'), apiKey: key, problem: null };
+    }
+
+    return {
+      service,
+      dirs,
+      dir,
+      file: join(dir, 'config.xml'),
+      apiKey: null,
+      problem: `is required because ${title} is already running, and ${join(dir, 'config.xml')} carries no ApiKey yet; let ${title} finish starting once, then start Skipparr again`,
+    };
+  }
+
+  const where = dirs.length === 0 ? 'this machine' : dirs.join(' or ');
+
+  return {
+    service,
+    dirs,
+    dir: null,
+    file: null,
+    apiKey: null,
+    problem: `is required because ${title} is already running, and no config.xml was found in ${where}; start ${title} once from its own install so it writes one, then start Skipparr again`,
+  };
 }
 
 /**
@@ -242,7 +309,14 @@ export async function allocatePort({ service, probe, remembered = null }) {
  * the file already named, which is what makes a restart land on the same port the firewall rule
  * and the bookmark were pointed at.
  */
-export async function prepareService({ service, root, probe, bind = BIND, random = randomBytes }) {
+export async function prepareService({
+  service,
+  root,
+  probe,
+  bind = BIND,
+  random = randomBytes,
+  locate = attachedConfig,
+} = {}) {
   const dir = dataDir(root, service);
 
   // FlareSolverr has no config.xml: its data directory is its install directory and its port
@@ -271,6 +345,31 @@ export async function prepareService({ service, root, probe, bind = BIND, random
   }
 
   const { port, attach } = await allocatePort({ service, probe, remembered });
+
+  // A port a service already answers on is an install this product does not own. Seeding a
+  // config for it would write a key that service never reads, so every wiring call would answer
+  // 401 - and a file under our root would claim a port a process nobody here started is holding.
+  // The only key that works is the one in that install's own config, read and never written back.
+  if (attach) {
+    const found = locate(service) ?? { apiKey: null, file: null, dirs: [], problem: null };
+    const key = typeof found.apiKey === 'string' && found.apiKey !== '' ? found.apiKey : null;
+
+    return {
+      service,
+      dir,
+      port,
+      attach: true,
+      config: null,
+      created: false,
+      apiKey: key,
+      keyProblem:
+        key === null
+          ? (found.problem ??
+            `is required because ${TITLES[service]} is already running, and no config.xml was found; start it once from its own install so it writes one, then start Skipparr again`)
+          : null,
+    };
+  }
+
   const seeded = seedConfig({ dir, port, bind, random });
 
   return {
@@ -281,5 +380,6 @@ export async function prepareService({ service, root, probe, bind = BIND, random
     config: seeded.file,
     created: seeded.created,
     apiKey: seeded.values.ApiKey,
+    keyProblem: null,
   };
 }

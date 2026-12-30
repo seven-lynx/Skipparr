@@ -270,7 +270,9 @@ test("the client's credentials reach the two services' APIs and come back nowher
 });
 
 test('main hands the plan it was answered to the wiring, and writes no state of its own', () => {
-  assert.match(MAIN, /provisionFromPlan\(\{ root: ROOT, ports: launched\?\.ports, plan \}\)/);
+  assert.match(MAIN, /provisionFromPlan\(\{ root: ROOT, ports: launched\?\.ports, plan, attached: attachedServices\(launched\) \}\)/);
+  assert.match(MAIN, /function attachedServices\(launched\)/, 'the launch says which services it adopted');
+  assert.match(MAIN, /launched\.services\.filter\(\(row\) => row\.attach === true\)/, 'from the rows boot answered');
   assert.match(MAIN, /runWizard\(\{ root: ROOT, answers \}\)/, 'the plan is the one the state machine answered with');
   assert.match(MAIN, /launched\?\.ports/, "and the ports are the launch's, not the defaults");
   assert.match(MAIN, /wiring \$\{row\.step\}: \$\{row\.problem\}/, 'a refused row is named, not swallowed');

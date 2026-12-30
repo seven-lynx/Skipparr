@@ -119,6 +119,11 @@ export async function probePort(port, { connect = connectPort, ping = ({ port: a
  * `attach` means the service already answers on that port: it is adopted, never spawned, and
  * never registered, because its process is not ours to stop.
  *
+ * An adopted service is wired with the key its own install holds, and a row that could not find
+ * one carries the sentence naming it: the launch still runs and the wizard still wires the other
+ * two, because a person who starts their own Radarr should read which service needs a key and how
+ * to give it, not a `401` three screens away.
+ *
  * The supervisor is registered before its start rather than after it, so a quit arriving during
  * a twenty-second boot still reaches the child. A start that fails leaves its tree ended by the
  * supervisor, and a stop on the supervisor that owned it is a stop with nothing to do.
@@ -134,6 +139,7 @@ export async function boot({
   exists = existsSync,
   optional = [],
   ensure = null,
+  locate = undefined,
 } = {}) {
   if (typeof tree !== 'string' || tree === '') {
     throw new BootError('boot', 'was given no tree to start a service from');
@@ -161,6 +167,9 @@ export async function boot({
   }
   if (!Array.isArray(optional)) {
     throw new BootError('boot', 'was given an optional list that is not a list');
+  }
+  if (locate !== undefined && typeof locate !== 'function') {
+    throw new BootError('boot', 'was given a locate that is not a function');
   }
 
   const services = [];
@@ -208,7 +217,7 @@ export async function boot({
 
     let prepared;
     try {
-      prepared = await prepare({ service, root, probe });
+      prepared = await prepare({ service, root, probe, locate });
     } catch (error) {
       row.problem = words(error);
       continue;
@@ -222,6 +231,10 @@ export async function boot({
     if (prepared.attach === true) {
       row.attach = true;
       row.state = 'attached';
+      row.problem =
+        row.apiKey === null && typeof prepared.keyProblem === 'string'
+          ? `${service} API key ${prepared.keyProblem}`
+          : null;
       continue;
     }
 

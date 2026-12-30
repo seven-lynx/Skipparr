@@ -1,4 +1,4 @@
-import { readConfig, dataDir } from './layout.mjs';
+import { attachedConfig, readConfig, dataDir } from './layout.mjs';
 import { API, baseUrl } from './status.mjs';
 
 /**
@@ -144,14 +144,34 @@ async function call(
 }
 
 /**
- * A service's API key, read from the config.xml it already owns.
+ * A service's API key, read from the config.xml the service itself reads.
  *
  * The wizard never sees a key and Skipparr never stores one: `seedConfig` wrote the key into
  * the service's directory before its first start, and this is the one reader that needs it.
  * A missing file or an empty key is a refusal rather than a request without a key, because the
  * answer would be a `401` that names neither the service nor the missing file.
+ *
+ * A service this launch adopted is the exception, and not a small one: that service reads its
+ * own config.xml out of its own install, and the file under our root - seeded by an earlier
+ * build that invented a key for it - is a key nobody ever wrote for it. Wiring an attach with
+ * that key is a `401` per call, so an adopted service is asked for its own key instead, and a
+ * refusal names it and says what to do.
  */
-export function serviceKey(root, service) {
+export function serviceKey(root, service, { attached = false } = {}) {
+  if (typeof attached !== 'boolean') {
+    throw new WiringError(
+      'attached services',
+      `was given ${JSON.stringify(attached)} instead of true or false for ${service}`,
+    );
+  }
+
+  if (attached === true) {
+    const found = attachedConfig(service);
+    if (typeof found.apiKey === 'string' && found.apiKey !== '') return found.apiKey;
+
+    throw new WiringError(`${service} API key`, found.problem);
+  }
+
   const dir = dataDir(root, service);
   const config = readConfig(dir);
 
@@ -195,8 +215,28 @@ export function applicationFor({ service, name, url, apiKey, prowlarrUrl }) {
   };
 }
 
+/**
+ * Whether this launch adopted a service, from the list of names it adopted.
+ *
+ * The list is what `boot` answers for a service another process already held: the wiring layer
+ * cannot tell an attached service from one of ours by looking at a file, because a root written
+ * by an earlier build holds a config for both, so the launch tells it. A caller that names a
+ * list of anything but service names is refused rather than read as "nothing attached", which
+ * would wire an adopted service with a key that answers `401`.
+ */
+function adopted(attached, service) {
+  if (!Array.isArray(attached) || attached.some((name) => typeof name !== 'string')) {
+    throw new WiringError(
+      'attached services',
+      `was given ${JSON.stringify(attached)} instead of a list of service names`,
+    );
+  }
+
+  return attached.includes(service);
+}
+
 /** One of the two services that receive defaults, with its own key, API prefix and base URL. */
-function serviceApi({ http, root, service, ports }) {
+function serviceApi({ http, root, service, ports, attached = [] }) {
   if (!SERVICES.includes(service)) {
     throw new WiringError('service', `is not one of ${SERVICES.join(', ')} (${service})`);
   }
@@ -204,7 +244,7 @@ function serviceApi({ http, root, service, ports }) {
     throw new WiringError(`service (${service})`, `was given no usable port (${ports?.[service]})`);
   }
 
-  const apiKey = serviceKey(root, service);
+  const apiKey = serviceKey(root, service, { attached: adopted(attached, service) });
   const serviceBase = baseUrl(ports[service]);
 
   return {
@@ -334,6 +374,7 @@ export async function provisionServiceDefaults({
   mediaRoot,
   profileName = DEFAULT_QUALITY_PROFILE,
   services = SERVICES,
+  attached = [],
   http = HTTP,
 } = {}) {
   if (typeof root !== 'string' || root === '') {
@@ -348,7 +389,7 @@ export async function provisionServiceDefaults({
 
   const provisioned = {};
   for (const service of services) {
-    const client = serviceApi({ http, root, service, ports });
+    const client = serviceApi({ http, root, service, ports, attached });
     const rootFolder = await ensureRootFolder(client, mediaRoot);
     const qualityProfile = await ensureQualityProfile(client, profileName);
     provisioned[service] = { rootFolder, qualityProfile };
@@ -357,7 +398,7 @@ export async function provisionServiceDefaults({
   // The lists are read again after the writes, so the answer is the services' own view.
   const confirmed = {};
   for (const service of services) {
-    const client = serviceApi({ http, root, service, ports });
+    const client = serviceApi({ http, root, service, ports, attached });
     const folders = await listFrom(client, '/rootfolder', `${service} root folders readback`);
     const profiles = await listFrom(client, '/qualityprofile', `${service} quality profiles readback`);
     const folder = folders.find((entry) => samePath(entry?.path, mediaRoot));
@@ -494,6 +535,7 @@ export async function provisionDownloadClients({
   ports = DEFAULT_PORTS,
   downloadClient,
   services = SERVICES,
+  attached = [],
   http = HTTP,
 } = {}) {
   if (typeof root !== 'string' || root === '') {
@@ -520,7 +562,7 @@ export async function provisionDownloadClients({
 
   const results = {};
   for (const service of services) {
-    const client = serviceApi({ http, root, service, ports });
+    const client = serviceApi({ http, root, service, ports, attached });
     const { body, descriptor, category } = await downloadClientBody(client, service, answers);
     const clients = await listFrom(client, '/downloadclient', `${service} download clients`);
     const existing = clients.find((entry) => entry?.name === body.name);
@@ -566,7 +608,7 @@ export async function provisionDownloadClients({
   // Read the lists back: a service that dropped or disabled the client is a refusal, not green.
   const confirmed = {};
   for (const service of services) {
-    const client = serviceApi({ http, root, service, ports });
+    const client = serviceApi({ http, root, service, ports, attached });
     const clients = await listFrom(client, '/downloadclient', `${service} download clients readback`);
     const found = clients.find((entry) => entry?.name === results[service].name);
 
@@ -622,9 +664,15 @@ export const PROVISION_ORDER = Object.freeze([
  * heard of - is refused before any service is asked, because that is a caller's mistake rather
  * than a service's, and a row would hide it behind an outstanding piece.
  */
-export async function provisionFromPlan({ root, ports = DEFAULT_PORTS, plan, http = HTTP } = {}) {
+export async function provisionFromPlan({ root, ports = DEFAULT_PORTS, plan, attached = [], http = HTTP } = {}) {
   if (typeof root !== 'string' || root === '') {
     throw new WiringError('wiring plan', 'was given no root to read config.xml from');
+  }
+  if (!Array.isArray(attached) || attached.some((name) => typeof name !== 'string')) {
+    throw new WiringError(
+      'wiring plan',
+      `was given ${JSON.stringify(attached)} instead of a list of attached service names`,
+    );
   }
   if (plan === null || typeof plan !== 'object' || Array.isArray(plan)) {
     throw new WiringError('wiring plan', 'was given no provisioning plan');
@@ -644,7 +692,7 @@ export async function provisionFromPlan({ root, ports = DEFAULT_PORTS, plan, htt
   const ordered = PROVISION_ORDER.filter((step) => asked.includes(step));
 
   const phases = [
-    { steps: ['prowlarrApps'], run: () => provisionProwlarrApps({ root, ports, http }) },
+    { steps: ['prowlarrApps'], run: () => provisionProwlarrApps({ root, ports, http, attached }) },
     {
       steps: ['rootFolders', 'qualityProfiles'],
       run: () =>
@@ -652,11 +700,16 @@ export async function provisionFromPlan({ root, ports = DEFAULT_PORTS, plan, htt
           root,
           ports,
           http,
+          attached,
           mediaRoot: plan.mediaRoot,
           profileName: plan.profileName ?? DEFAULT_QUALITY_PROFILE,
         }),
     },
-    { steps: ['downloadClients'], run: () => provisionDownloadClients({ root, ports, http, downloadClient: plan.downloadClient }) },
+    {
+      steps: ['downloadClients'],
+      run: () =>
+        provisionDownloadClients({ root, ports, http, attached, downloadClient: plan.downloadClient }),
+    },
   ];
 
   const rows = [];
@@ -743,6 +796,7 @@ export async function readWiringBack({
   root,
   ports = DEFAULT_PORTS,
   services = SERVICES,
+  attached = [],
   http = HTTP,
   mediaRoot = null,
   profileName = DEFAULT_QUALITY_PROFILE,
@@ -771,7 +825,7 @@ export async function readWiringBack({
   }
 
   const prowlarrResult = await attemptList(async () => {
-    const key = serviceKey(root, 'prowlarr');
+    const key = serviceKey(root, 'prowlarr', { attached: adopted(attached, 'prowlarr') });
     const body = await call(http, {
       baseUrl: baseUrl(ports.prowlarr),
       api: PROWLARR_API,
@@ -790,7 +844,7 @@ export async function readWiringBack({
   for (const service of services) {
     let client;
     try {
-      client = serviceApi({ http, root, service, ports });
+      client = serviceApi({ http, root, service, ports, attached });
     } catch (error) {
       const problem = error?.message ?? String(error);
       serviceLists[service] = {
@@ -904,6 +958,7 @@ export async function provisionProwlarrApps({
   root,
   ports = DEFAULT_PORTS,
   services = SERVICES,
+  attached = [],
   http = HTTP,
   prowlarrUrl = baseUrl(ports.prowlarr),
 } = {}) {
@@ -914,7 +969,7 @@ export async function provisionProwlarrApps({
     throw new WiringError('prowlarr applications', `was given no usable Prowlarr port (${ports?.prowlarr})`);
   }
 
-  const prowlarrKey = serviceKey(root, 'prowlarr');
+  const prowlarrKey = serviceKey(root, 'prowlarr', { attached: adopted(attached, 'prowlarr') });
   const ask = (method, path, body, where) =>
     call(http, {
       baseUrl: prowlarrUrl,
@@ -946,7 +1001,7 @@ export async function provisionProwlarrApps({
     const body = applicationFor({
       service,
       url: baseUrl(ports[service]),
-      apiKey: serviceKey(root, service),
+      apiKey: serviceKey(root, service, { attached: adopted(attached, service) }),
       prowlarrUrl,
     });
     const found = existing.find((app) => app?.name === body.name);
@@ -1030,7 +1085,7 @@ function sameProxyUrl(left, right) {
 }
 
 /** The Prowlarr HTTP client for the one indexer-proxy endpoint, using the module's own call shape. */
-function prowlarrProxyApi({ root, ports, http, prowlarrUrl }) {
+function prowlarrProxyApi({ root, ports, http, prowlarrUrl, attached = [] }) {
   if (typeof root !== 'string' || root === '') {
     throw new WiringError('prowlarr indexer proxies', 'was given no root to read config.xml from');
   }
@@ -1038,7 +1093,7 @@ function prowlarrProxyApi({ root, ports, http, prowlarrUrl }) {
     throw new WiringError('prowlarr indexer proxies', `was given no usable Prowlarr port (${ports?.prowlarr})`);
   }
 
-  const key = serviceKey(root, 'prowlarr');
+  const key = serviceKey(root, 'prowlarr', { attached: adopted(attached, 'prowlarr') });
   const at = prowlarrUrl ?? baseUrl(ports.prowlarr);
   const ask = (method, path, body, where) =>
     call(http, {
@@ -1078,9 +1133,10 @@ export async function provisionFlaresolverrProxy({
   http = HTTP,
   port,
   prowlarrUrl = null,
+  attached = [],
 } = {}) {
   const host = flaresolverrUrl(port);
-  const { ask } = prowlarrProxyApi({ root, ports, http, prowlarrUrl });
+  const { ask } = prowlarrProxyApi({ root, ports, http, prowlarrUrl, attached });
   const existing = await indexerProxies(ask);
   const found = existing.find((proxy) => proxy?.name === FLARESOLVERR_PROXY);
 
@@ -1165,8 +1221,9 @@ export async function removeFlaresolverrProxy({
   ports = DEFAULT_PORTS,
   http = HTTP,
   prowlarrUrl = null,
+  attached = [],
 } = {}) {
-  const { ask } = prowlarrProxyApi({ root, ports, http, prowlarrUrl });
+  const { ask } = prowlarrProxyApi({ root, ports, http, prowlarrUrl, attached });
   const existing = await indexerProxies(ask);
   const matches = existing.filter((proxy) => proxy?.name === FLARESOLVERR_PROXY);
   const ids = [];

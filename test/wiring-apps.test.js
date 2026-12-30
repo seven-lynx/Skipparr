@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -27,7 +27,7 @@ function seededRoot(t) {
 }
 
 /** A fake Prowlarr: holds an application list, answers the API, and records every call. */
-function fakeProwlarr({ apps = [], fail = null, drop = null } = {}) {
+function fakeProwlarr({ apps = [], fail = null, drop = null, key = KEYS.prowlarr } = {}) {
   const list = apps.map((app) => ({ ...app }));
   const calls = [];
   let nextId = Math.max(0, ...list.map((app) => Number(app.id) || 0)) + 1;
@@ -37,7 +37,7 @@ function fakeProwlarr({ apps = [], fail = null, drop = null } = {}) {
     calls.push({ url, method, apiKey, body });
 
     if (fail) return fail({ url, method, body });
-    if (apiKey !== KEYS.prowlarr) return { status: 401, body: { message: 'Unauthorized' } };
+    if (apiKey !== key) return { status: 401, body: { message: 'Unauthorized' } };
 
     const { pathname } = new URL(url);
 
@@ -200,4 +200,93 @@ test('a service with no config.xml key is refused before a second request is mad
     return true;
   });
   assert.equal(fake.calls.filter((entry) => entry.method === 'POST').length, 0);
+});
+
+/**
+ * An install somebody else runs, in a scratch directory: its own config.xml and its own key.
+ *
+ * The environment this test hands the wiring layer points here and nowhere else, so no key on
+ * the machine running the suite is ever read.
+ */
+function installedServices(t) {
+  const base = mkdtempSync(join(tmpdir(), 'skipparr-wiring-attached-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+
+  const keys = { Radarr: 'radarr-owner-key', Sonarr: 'sonarr-owner-key', Prowlarr: 'prowlarr-owner-key' };
+  for (const [title, key] of Object.entries(keys)) {
+    const dir = join(base, title);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'config.xml'),
+      `<Config>\n  <BindAddress>127.0.0.1</BindAddress>\n  <Port>1</Port>\n  <ApiKey>${key}</ApiKey>\n</Config>\n`,
+    );
+  }
+
+  const saved = { ProgramData: process.env.ProgramData, APPDATA: process.env.APPDATA };
+  process.env.ProgramData = base;
+  process.env.APPDATA = join(base, 'no-user-install');
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  return keys;
+}
+
+test('an attached service is wired with the key its own install wrote, never a key we seeded', async (t) => {
+  // A root a 0.1.0 run left behind: three config.xml files this product wrote, with keys no
+  // install of anyone else's ever read. Those are exactly the keys that answer 401.
+  const root = seededRoot(t);
+  const keys = installedServices(t);
+  const fake = fakeProwlarr({ key: keys.Prowlarr });
+
+  const result = await provisionProwlarrApps({
+    root,
+    ports: PORTS,
+    attached: ['radarr', 'sonarr', 'prowlarr'],
+    http: fake.http,
+  });
+
+  assert.equal(
+    fake.calls.every((entry) => entry.apiKey === keys.Prowlarr),
+    true,
+    'Prowlarr is asked with the key its own config.xml holds',
+  );
+  const posts = fake.calls.filter((entry) => entry.method === 'POST');
+  assert.equal(field(posts.find((entry) => entry.body.name === 'Radarr').body, 'apiKey'), keys.Radarr);
+  assert.equal(field(posts.find((entry) => entry.body.name === 'Sonarr').body, 'apiKey'), keys.Sonarr);
+  const used = [
+    ...fake.calls.map((entry) => entry.apiKey),
+    ...posts.map((entry) => field(entry.body, 'apiKey')),
+  ];
+  assert.equal(
+    used.some((value) => Object.values(KEYS).includes(value)),
+    false,
+    'no key this product seeded under its own root ever reaches a service that did not write it',
+  );  assert.deepEqual(
+    result.apps.map((app) => app.name),
+    ['Radarr', 'Sonarr'],
+    'both applications were accepted and read back',
+  );
+});
+
+test('an attached service whose install wrote no key is named before any request', async (t) => {
+  const root = seededRoot(t);
+  const keys = installedServices(t);
+  rmSync(join(process.env.ProgramData, 'Prowlarr'), { recursive: true, force: true });
+  const fake = fakeProwlarr({ key: keys.Prowlarr });
+
+  await assert.rejects(
+    provisionProwlarrApps({ root, ports: PORTS, attached: ['radarr', 'sonarr', 'prowlarr'], http: fake.http }),
+    (error) => {
+      assert.ok(error instanceof WiringError);
+      assert.match(error.message, /is required because Prowlarr is already running/);
+      assert.match(error.message, /start Prowlarr once from its own install/);
+      assert.equal(fake.calls.length, 0, 'no request is made without a key to send');
+
+      return true;
+    },
+  );
 });
