@@ -6,6 +6,11 @@ Notable changes to Skipparr, newest first.
 
 ### Added
 
+- **Back, Forward and Refresh on every service tab.** The strip carries the three controls at its
+  right end while a service is on screen; they act on that service's own `WebContentsView`
+  (`navigationHistory.goBack`, `goForward`, `reload`), and each is disabled when its history has
+  nowhere to go. On Skipparr's own page there is no service history, so the controls stay hidden.
+  Proved by `node --test test/chrome.test.js`.
 - **Skipparr's own page lists the services' versions and live state.** One row per service shows
   the version that service reported about itself, whether it is running or not answering, and
   its own health list in words (`no issues`, `1 warning`, `2 errors`); FlareSolverr reads `off`

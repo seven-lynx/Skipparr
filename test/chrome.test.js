@@ -9,6 +9,9 @@ import {
   ChromeError,
   LOG_CHANNEL,
   LOG_HEIGHT,
+  NAV_ACTIONS,
+  NAV_CHANNEL,
+  NAV_STATE_CHANNEL,
   PANE_CHANNEL,
   RESTART_CHANNEL,
   STATUS_CHANNEL,
@@ -18,6 +21,7 @@ import {
   createChrome,
   stripTabs,
 } from '../app/chrome.mjs';
+import { navPane } from '../app/renderer/nav.js';
 import { serviceRows, servicesMarkup } from '../app/renderer/services.js';
 
 /**
@@ -39,10 +43,12 @@ const MAIN = readFileSync(new URL('../app/main.mjs', import.meta.url), 'utf8');
 function fakeChrome({ flare = false } = {}) {
   const presented = [];
   const hidden = [];
+  const navigated = [];
 
   return {
     presented,
     hidden,
+    navigated,
     chrome: createChrome({
       host: {
         activate(id) {
@@ -51,6 +57,9 @@ function fakeChrome({ flare = false } = {}) {
       },
       hideAll() {
         hidden.push('hidden');
+      },
+      navigate(service, action) {
+        navigated.push([service, action]);
       },
       flare,
     }),
@@ -147,9 +156,13 @@ test('a tab the strip does not carry is refused before either collaborator runs'
   assert.deepEqual(hidden, []);
   assert.equal(chrome.active(), CHROME_TAB, 'a refusal presents nothing and changes nothing');
 
-  assert.throws(() => createChrome({ host: {}, hideAll: () => {} }), ChromeError);
-  assert.throws(() => createChrome({ host: { activate: () => {} } }), ChromeError);
-  assert.throws(() => createChrome({ host: { activate: () => {} }, hideAll: 'all' }), ChromeError);
+  assert.throws(() => createChrome({ host: {}, hideAll: () => {}, navigate: () => {} }), ChromeError);
+  assert.throws(() => createChrome({ host: { activate: () => {} }, navigate: () => {} }), ChromeError);
+  assert.throws(
+    () => createChrome({ host: { activate: () => {} }, hideAll: 'all', navigate: () => {} }),
+    ChromeError,
+  );
+  assert.throws(() => createChrome({ host: { activate: () => {} }, hideAll: () => {} }), ChromeError);
 });
 
 test('the optional tab appears with its toggle and leaves with it, never leaving a hidden tab active', () => {
@@ -184,6 +197,67 @@ test('the optional tab appears with its toggle and leaves with it, never leaving
   service.chrome.setFlare(false);
   assert.equal(service.chrome.active(), 'radarr', 'a service the strip still carries stays where it was');
   assert.deepEqual(service.hidden, [], 'and its view is not hidden');
+});
+
+test('back, forward and refresh act on the service view on screen and are refused on Skipparr', () => {
+  const { chrome, navigated } = fakeChrome({ flare: true });
+  assert.deepEqual(NAV_ACTIONS, ['back', 'forward', 'refresh'], 'three controls, and no fourth');
+
+  assert.throws(
+    () => chrome.navigate('back'),
+    /nav has no service view on screen \(back\)/,
+    'our own page has no service history to walk',
+  );
+  assert.deepEqual(navigated, [], 'and nothing was asked of a view');
+
+  chrome.activate('sonarr');
+  assert.equal(chrome.navigate('back'), 'back');
+  chrome.navigate('forward');
+  chrome.navigate('refresh');
+  assert.deepEqual(navigated, [
+    ['sonarr', 'back'],
+    ['sonarr', 'forward'],
+    ['sonarr', 'refresh'],
+  ]);
+
+  chrome.activate('radarr');
+  chrome.navigate('refresh');
+  assert.deepEqual(navigated.at(-1), ['radarr', 'refresh'], 'the controls follow the tab on screen');
+
+  assert.throws(() => chrome.navigate('stop'), /nav is not one of back, forward, refresh \(stop\)/);
+});
+
+test('the nav controls are hidden on our own page and disabled when the history has nowhere to go', () => {
+  assert.deepEqual(navPane({ service: null }), {
+    service: null,
+    visible: false,
+    back: false,
+    forward: false,
+    refresh: false,
+  });
+  assert.deepEqual(navPane({ service: 'sonarr', back: true, forward: false }), {
+    service: 'sonarr',
+    visible: true,
+    back: true,
+    forward: false,
+    refresh: true,
+  });
+  assert.deepEqual(navPane({}), navPane({ service: null }), 'nothing said is no service on screen');
+  assert.deepEqual(
+    navPane({ service: 'sonarr', back: 'yes', forward: 1 }).back,
+    false,
+    'a flag that is not true is not a button a person can press',
+  );
+});
+
+test('the page carries the three nav buttons and hears their state from the window', () => {
+  const navButtons = [...PAGE.matchAll(/<button[^>]*data-nav="([^"]+)"/g)].map(([, action]) => action);
+  assert.deepEqual(navButtons, [...NAV_ACTIONS], 'one button per nav action, in the strip');
+  assert.match(PAGE, /id="nav"[^>]*hidden/, 'the controls start hidden: the window opens on our own page');
+  assert.match(PAGE, /skipparr\?\.onNavState\?\./, 'the page hears which service is on screen');
+  assert.match(PAGE, /skipparr\?\.nav\?\.\(button\.dataset\.nav\)/, 'and asks the window to navigate');
+  assert.match(PRELOAD, new RegExp(`send\\('${NAV_CHANNEL}'`), 'on the one nav channel');
+  assert.match(PRELOAD, new RegExp(`on\\('${NAV_STATE_CHANNEL}'`), 'and hears the state the window measured');
 });
 
 test('the Skipparr page lists each service with the version and state its own report named', () => {
@@ -292,6 +366,14 @@ test('main hands the preload to its own page and never to a service view', () =>
   assert.match(MAIN, /ipcMain\.on\(ACTIVATE_CHANNEL/);
   assert.match(MAIN, /event\.sender !== mainWindow\.webContents/, 'only our own page may activate');
   assert.match(MAIN, /createChrome\(/);
+  assert.match(MAIN, /ipcMain\.on\(NAV_CHANNEL/, 'the page asks for nav on one channel');
+  assert.match(
+    MAIN,
+    /navigationHistory\.goBack\(\)|navigationHistory\.goForward\(\)/,
+    'back and forward walk the active view\'s own history',
+  );
+  assert.match(MAIN, /navigationHistory\.canGoBack\(\)/, 'and the state says when there is nowhere to go');
+  assert.match(MAIN, /webContents\.reload\(\)/, 'refresh reloads the view it is on');
   assert.match(
     MAIN,
     /chromeBounds\(width, height, \{ log: logOpen \? LOG_HEIGHT : 0 \}\)\.content/,

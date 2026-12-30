@@ -54,6 +54,27 @@
   #strip .tab[aria-pressed="true"] { background: #22222b; border-color: #26262e; color: #fff; }
   /* The optional service's tab is in the markup and out of the strip until its toggle is on. */
   #strip .tab[hidden] { display: none; }
+  /* The service tabs' navigation controls sit at the strip's right end, hidden on our own page. */
+  #strip #nav {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-bottom: 4px;
+  }
+  #strip #nav[hidden] { display: none; }
+  #strip #nav button {
+    appearance: none;
+    border: 1px solid #26262e;
+    border-radius: 4px;
+    background: transparent;
+    color: #9a9aa6;
+    font: inherit;
+    padding: 1px 8px;
+    cursor: pointer;
+  }
+  #strip #nav button:hover:not(:disabled) { color: #d8d8de; }
+  #strip #nav button:disabled { opacity: 0.4; cursor: default; }
   #statusbar {
     position: fixed;
     inset: 0 0 auto 0;
@@ -266,6 +287,11 @@
     <button type="button" class="tab" data-tab="sonarr" aria-pressed="false">Sonarr</button>
     <button type="button" class="tab" data-tab="prowlarr" aria-pressed="false">Prowlarr</button>
     <button type="button" class="tab" data-tab="flaresolverr" aria-pressed="false" hidden>FlareSolverr</button>
+    <span id="nav" hidden>
+      <button type="button" data-nav="back" title="Back" disabled>Back</button>
+      <button type="button" data-nav="forward" title="Forward" disabled>Forward</button>
+      <button type="button" data-nav="refresh" title="Refresh" disabled>Refresh</button>
+    </span>
   </nav>
   <!-- The page's panes: the first run's questions, what the plan landed, and the panel about
        this build. The window pushes each of them and this page paints what it is handed, so no
@@ -293,6 +319,7 @@
     import { aboutMarkup } from './about.js';
     import { flarePane } from './flare.js';
     import { logMarkup } from './logpane.js';
+    import { navPane } from './nav.js';
     import { serviceRows, servicesMarkup } from './services.js';
     import { statusEntries, barMarkup } from './status.js';
     import { readAnswers, wizardPane } from './wizard.js';
@@ -308,6 +335,10 @@
     const flareState = document.getElementById('flare-state');
     const flareProblem = document.getElementById('flare-problem');
     const flareTab = strip.querySelector('button[data-tab="flaresolverr"]');
+    const nav = document.getElementById('nav');
+    const navButtons = new Map(
+      [...nav.querySelectorAll('button[data-nav]')].map((button) => [button.dataset.nav, button]),
+    );
     const pane = document.getElementById('logpane');
     const toggle = document.getElementById('log-toggle');
 
@@ -326,6 +357,21 @@
     /** Paint the services panel from the same reports: version, state and health per service. */
     window.renderServices = (reports) => {
       services.innerHTML = servicesMarkup(serviceRows(reports));
+    };
+
+    /**
+     * Paint the nav controls from the window's own reading of the active view's history.
+     *
+     * Hidden on our own page, where there is no service history, and each button disabled until
+     * the view says there is somewhere to go. The page never decides that for itself.
+     */
+    window.renderNav = (state) => {
+      const shown = navPane(state);
+
+      nav.hidden = !shown.visible;
+      navButtons.get('back').disabled = !shown.back;
+      navButtons.get('forward').disabled = !shown.forward;
+      navButtons.get('refresh').disabled = !shown.refresh;
     };
 
     /** Paint our own page from what the window measured: its version and its own bytes. */
@@ -402,6 +448,7 @@
     // readback that has not happened.
     window.renderStatus({});
     window.renderServices({});
+    window.renderNav({});
     window.renderAbout({});
     window.renderFlare({ enabled: false, state: 'off', problem: null });
     window.renderLog({ open: false });
@@ -431,6 +478,9 @@
     // And for the FlareSolverr toggle: its snapshot arrives as the window changes it.
     globalThis.skipparr?.onFlare?.((snapshot) => window.renderFlare(snapshot));
 
+    // And for the service tabs' controls: which service is on screen and where its history can go.
+    globalThis.skipparr?.onNavState?.((state) => window.renderNav(state));
+
     /**
      * The form's one button sends the answers as they were typed.
      *
@@ -459,6 +509,14 @@
     // The FlareSolverr toggle asks for the state it is not in; the window answers on onFlare.
     flareSwitch.addEventListener('change', () => {
       globalThis.skipparr?.setFlare?.(flareSwitch.checked);
+    });
+
+    // The nav controls ask the window, which holds the service view the button is about.
+    nav.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-nav]');
+      if (button === null || button.disabled) return;
+
+      globalThis.skipparr?.nav?.(button.dataset.nav);
     });
 
     // The drawer's toggle asks for the state it is not in; the window answers with the state it

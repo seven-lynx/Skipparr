@@ -104,4 +104,22 @@ contextBridge.exposeInMainWorld('skipparr', {
 
   /** Ask the window to switch FlareSolverr on or off; the window decides and answers on onFlare. */
   setFlare: (enabled) => ipcRenderer.send('skipparr:flare-toggle', enabled === true),
+
+  /**
+   * Ask the window to navigate the service on screen: `back`, `forward` or `refresh`.
+   *
+   * The page cannot reach a service view - it has no webContents - so the action travels to the
+   * main process, which applies it to the tab the strip is presenting.
+   */
+  nav: (action) => ipcRenderer.send('skipparr:nav', action),
+
+  /**
+   * Hear what the service on screen allows: its id, and whether its own history has a page
+   * behind it or ahead of it. `service` is null on our own page, which has no history.
+   */
+  onNavState: (handler) => {
+    if (typeof handler !== 'function') return;
+
+    ipcRenderer.on('skipparr:nav-state', (_event, state) => handler(state));
+  },
 });
