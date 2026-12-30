@@ -1,5 +1,6 @@
 import { spawn as spawnProcess } from 'node:child_process';
-import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
 
 /**
  * Process supervision with a Windows Job Object that dies with the shell.
@@ -251,9 +252,9 @@ export function createJobSpawn({ spawn = spawnProcess, env = process.env, powers
     const baseEnv = options.env ?? env;
     const merged = {
       ...baseEnv,
-      SKIPPARR_JOB_EXE: exe,
+      SKIPPARR_JOB_EXE: resolve(exe),
       SKIPPARR_JOB_ARGS: JSON.stringify(args),
-      SKIPPARR_JOB_CWD: options.cwd ?? process.cwd(),
+      SKIPPARR_JOB_CWD: resolve(options.cwd ?? process.cwd()),
     };
 
     return spawn(
@@ -261,6 +262,12 @@ export function createJobSpawn({ spawn = spawnProcess, env = process.env, powers
       ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', ENCODED],
       {
         ...options,
+        // The helper compiles its C# with `Add-Type`, and that compiler resolves references from the
+        // process's working directory. A service's own folder ships .NET Core facades
+        // (`System.ComponentModel.dll`, `System.Private.CoreLib.dll`), so a helper started there
+        // cannot compile `System.ComponentModel.Win32Exception` and exits 3 before the service runs.
+        // The child still gets its own directory: it travels in SKIPPARR_JOB_CWD.
+        cwd: tmpdir(),
         stdio,
         env: merged,
         windowsHide: true,
