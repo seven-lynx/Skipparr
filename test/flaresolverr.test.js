@@ -115,6 +115,31 @@ test('a pin with a digest or repository that cannot be read is refused', () => {
   );
 });
 
+test('the release URL is the pinned host and nothing a file can steer it to', () => {
+  // CodeQL reads the pin as file data reaching a request. It cannot choose the host - `assetUrl`
+  // spells `https://github.com/` as a literal - but an `asset` with a separator, a query or an
+  // encoded part would still move where the bytes come from, and a reader of this file should see
+  // that as refused rather than infer it. The URL is parsed back, so the origin is a claim proven
+  // by the same code that sends the request.
+  const pin = readPin();
+  const built = new URL(assetUrl(pin));
+
+  assert.equal(built.origin, 'https://github.com', 'the origin is the literal, not a pin field');
+  assert.equal(built.protocol, 'https:', 'the request is over TLS and no pin field can change it');
+  assert.throws(
+    () => validatePin({ ...pin, asset: '../evil.zip' }),
+    /is not a plain file name/,
+    'a separator in the asset moves the path, so the pin is refused',
+  );
+  assert.throws(() => validatePin({ ...pin, asset: 'a b.zip' }), /is not a plain file name/);
+  assert.throws(() => validatePin({ ...pin, asset: 'https:x.zip' }), /is not a plain file name/);
+  assert.throws(
+    () => assetUrl({ ...pin, asset: '../evil.zip' }),
+    /is not a plain file name/,
+    'assetUrl validates what it is handed, not only the file it read',
+  );
+});
+
 test('an install with a fake client writes flaresolverr.exe under the app data root', async (t) => {
   const root = scratch(t, 'root');
   const tmp = scratch(t, 'tmp');
