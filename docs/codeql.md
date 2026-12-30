@@ -17,6 +17,8 @@ owner approves, and the alert is closed by a person, not by a commit.
 | 1 | `js/bad-tag-filter` | `test/wiring-readback.test.js:344` | fixed | the tag filter read `<script>` and not `<SCRIPT>`, and `escapeText` preserves case |
 | 2 | `js/file-access-to-http` | `app/services/flaresolverr.mjs:336` | fixed | the release URL was built from the pin's `asset` without refusing a separator in it |
 | 15 | `js/regex/missing-regexp-anchor` | `test/codeql.test.js:147` | fixed | a guard for alerts 12 and 13 spelled the URL as a literal, so the check carried the defect it forbids |
+| 16 | `js/double-escaping` | `test/codeql.test.js:160` | fixed | the guard that replaced 15 built its pattern with `replace(..., '\\$&')` on an already-escaped string |
+| 17 | `js/incomplete-sanitization` | `test/codeql.test.js:148` | fixed | the same guard escaped `/` and `.` but not `\\`, so the replacement was not a complete escape |
 
 `fixed` here means a commit changed the code, not that a scanner agreed. For that, the number the
 next analysis of `main` reports is the only evidence, and it is in "What the merge proved" below.
@@ -53,9 +55,13 @@ defect, and the red-first proof belongs in the message, never in a second patter
 
 After #55 merged (`c2a59df`, run 52865420207, success) the same command printed **10**: alerts 12,
 13 and 14 gone, and alert **15** filed - the guard that keeps them gone spelled the URL as a string
-literal, and a scanner reads that as the pattern it forbids. `24-codeql-guard-carries-its-pattern`
-composes the text at run time; the count after it merges is the number this page is waiting for, and
-it is the next analysis of `main` that says so, not this sentence.
+literal, and a scanner reads that as the pattern it forbids. After #56 merged (`243fc41`, run
+52865990294, success) the command printed **11**: 15 closed, and **16** (`js/double-escaping`) and
+**17** (`js/incomplete-sanitization`) opened on the replacement that replaced it. Three files on one
+test is the answer: a guard has no business composing escaped text by hand, and
+`25-codeql-guard-escapes` builds the escaped spelling by splitting instead. The count after it
+merges is the number this page is waiting for, and it is the next analysis of `main` that says so,
+not this sentence.
 
 ## The eight that are check-then-use in a script the person runs
 
