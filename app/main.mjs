@@ -24,6 +24,7 @@ import {
   viewPreferences,
 } from './policy.mjs';
 import { workingSetBytes } from './memory.mjs';
+import { remeasureViewport } from './viewport.mjs';
 import { report, runAppSelftest } from './selftest.mjs';
 import { createFlareToggle } from './settings.mjs';
 import { EXECUTABLE as FLARESOLVERR_EXE, ensureInstall } from './services/flaresolverr.mjs';
@@ -190,6 +191,15 @@ let logOpen = false;
 let relayout = () => {};
 
 /**
+ * Re-measures the view that is on screen; `attachTabs` fills it in, and before that nothing is on
+ * screen but our own page.
+ *
+ * Held rather than captured for the same reason as `relayout`: the tray is built before a launch
+ * has any view, and a reveal that arrives before one asks for nothing.
+ */
+let remeasureShown = () => {};
+
+/**
  * Pushes the active view's navigation state to our own page; `attachTabs` fills it in.
  *
  * The page has no webContents, so which service is on screen and where its history can go is
@@ -241,6 +251,12 @@ function createServiceView(window, tab, onNavigate) {
   view.webContents.on('did-navigate', () => onNavigate());
   view.webContents.on('did-navigate-in-page', () => onNavigate());
 
+  // The list a service paints is measured against the viewport it was loaded in; once the page
+  // has its bytes, that measurement is what a lazy grid never repeats on its own.
+  view.webContents.on('did-finish-load', () => {
+    void remeasureViewport(view.webContents);
+  });
+
   return view;
 }
 
@@ -267,6 +283,9 @@ function attachTabs(window, ports, flare) {
     present(view) {
       for (const other of shown) other.setVisible(other === view);
       place(window, view);
+      // Presenting is the moment the person's viewport and the page's differ again: a grid that
+      // measured itself while the tab was hidden has to be told it is now the page on screen.
+      void remeasureViewport(view.webContents);
     },
   });
 
@@ -280,6 +299,15 @@ function attachTabs(window, ports, flare) {
 
   // The drawer's height is part of the layout, so opening it re-places what is on screen.
   relayout = placeShown;
+
+  // The view on screen is the only one with a viewport to measure by; the others are hidden and
+  // are re-measured by `present` when they come back.
+  remeasureShown = () => {
+    const active = host.active();
+    const view = active === null ? null : host.view(active);
+
+    if (view !== null) void remeasureViewport(view.webContents);
+  };
 
   /** The service on screen, its own history, and whether each of the three controls can act. */
   pushNav = () => {
@@ -472,7 +500,12 @@ function createAppTray() {
     Tray,
     Menu,
     icon,
-    onShow: () => revealWindow(mainWindow),
+    onShow: () => {
+      revealWindow(mainWindow);
+      // A window hidden while a service painted its list comes back to a grid that measured
+      // itself against a viewport nothing was showing; the reveal is when it re-checks.
+      remeasureShown();
+    },
     onQuit: () => {
       void quitPath.quit();
     },
