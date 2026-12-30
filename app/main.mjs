@@ -240,10 +240,11 @@ function createServiceView(window, tab) {
  * either asks this host for a service's view or hides every view it built, so Skipparr's button
  * shows the page beneath it.
  */
-function attachTabs(window, ports) {
+function attachTabs(window, ports, flare) {
   const shown = [];
   const host = createTabHost({
     ports,
+    flare,
     createView(tab) {
       const view = createServiceView(window, tab);
       shown.push(view);
@@ -271,6 +272,7 @@ function attachTabs(window, ports) {
   // is what the window shows; a view that was never activated was never created either.
   return createChrome({
     host,
+    flare,
     hideAll() {
       for (const view of shown) view.setVisible(false);
     },
@@ -537,6 +539,16 @@ function pushFlare(window) {
 }
 
 /**
+ * Whether the FlareSolverr toggle is on, as this launch recorded it.
+ *
+ * The toggle is what decides the optional tab, and a controller that could not be built is off:
+ * a strip that grew a button for a service nobody can switch on would be a tab that never loads.
+ */
+function flareOn() {
+  return flareToggle !== null && flareToggle.snapshot().enabled === true;
+}
+
+/**
  * Starts the three services behind a window that is already up.
  *
  * The window is created first, so a launch shows Skipparr at once: a service that takes twenty
@@ -556,7 +568,7 @@ async function startServices(window) {
     // The bar first, so the three slots read what the services answered even if the tab host
     // refuses; the tabs are what presents a service, not what makes it readable.
     startPolling(window, launched.services);
-    chrome = attachTabs(window, launched.ports);
+    chrome = attachTabs(window, launched.ports, flareOn());
 
     // A remembered on is installed and started after the three are up; off starts nothing.
     if (flareToggle !== null) {
@@ -848,6 +860,13 @@ if (process.argv.includes(SELFTEST)) {
         stop: stopFlare,
         alreadyRunning: async () => (await probePort(PREFERRED.flaresolverr)) === 'service',
         onChange: (snapshot) => {
+          // The tab strip follows the toggle before the page hears about it, so a window showing
+          // FlareSolverr is already back on our own page when its button disappears.
+          if (chrome !== null) {
+            chrome.setFlare(snapshot.enabled === true);
+            if (logOpen && mainWindow !== null && !mainWindow.isDestroyed()) pushLog(mainWindow);
+          }
+
           if (mainWindow !== null && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send(FLARE_CHANNEL, snapshot);
           }

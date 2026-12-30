@@ -373,7 +373,9 @@ normal output goes to stdout.
   its toggle is off. Open the log drawer for a misbehaving service, use
   Restart for one service alone, close to tray to keep services running.
 - **FlareSolverr toggle**: the Settings section of Skipparr's own page carries
-  one checkbox, off by default. Switching it on installs the pinned
+  one checkbox, off by default. Its tab is in the strip only while the toggle is
+  on, so a window that never turned it on offers three service tabs, not four.
+  Switching it on installs the pinned
   FlareSolverr v3.5.2 (sha256 checked) into `data\flaresolverr`, starts it on
   8191, and registers the Prowlarr indexer proxy `FlareSolverr` at
   `http://127.0.0.1:8191/` so indexers behind a Cloudflare wall can use it.

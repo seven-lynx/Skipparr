@@ -6,6 +6,11 @@ Notable changes to Skipparr, newest first.
 
 ### Fixed
 
+- **The FlareSolverr tab shows only while FlareSolverr is on.** The strip names Skipparr and the
+  three bundled services on a machine that never turned FlareSolverr on; the fourth tab appears
+  with the toggle and leaves with it, and a window showing it comes back to Skipparr's own page
+  rather than staying on a tab the strip no longer paints. Proved by
+  `node --test test/chrome.test.js`.
 - **The FlareSolverr toggle adopts an instance that is already running.** When something already
   answers on 8191, switching FlareSolverr on reads `running` and installs nothing; the Prowlarr
   `FlareSolverr` proxy points at that port, and switching it off removes the proxy without

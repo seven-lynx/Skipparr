@@ -18,6 +18,15 @@ export const TABS = [
   { id: 'flaresolverr', label: 'FlareSolverr' },
 ];
 
+/**
+ * The tabs whose service is optional: fetched on demand, and shown only while it is switched on.
+ *
+ * FlareSolverr is off until a person turns it on, so a tab pointing at its port on a machine
+ * that never installed it is a button that loads nothing at all. The strip is Skipparr plus the
+ * three bundled services on a fresh machine, and the fourth tab appears with the toggle.
+ */
+export const OPTIONAL_TABS = Object.freeze(['flaresolverr']);
+
 /** Loopback, never a name that could resolve off this machine. */
 const BIND = '127.0.0.1';
 
@@ -65,18 +74,29 @@ export function partitionFor(service) {
 }
 
 /**
- * The three tabs, in strip order, each pointing at its own loopback URL.
+ * The tabs a strip carries, given whether the optional service is switched on.
+ *
+ * `chrome.mjs` reads this too, so the buttons the page paints and the tabs this host can
+ * activate cannot name two different sets of services.
+ */
+export function shownTabs({ flare = false } = {}) {
+  return TABS.filter(({ id }) => !OPTIONAL_TABS.includes(id) || flare === true);
+}
+
+/**
+ * The tabs, in strip order, each pointing at its own loopback URL.
  *
  * Key order in `ports` is ignored: the strip is this module's order, not the order a caller
  * happened to write the object in. A missing or unusable port is a refusal before any view
- * exists, because a tab with no URL is a tab that would load nothing.
+ * exists, because a tab with no URL is a tab that would load nothing - and a service whose tab
+ * is not carried needs no port at all.
  */
-export function tabsFor(ports) {
+export function tabsFor(ports, { flare = false } = {}) {
   if (ports === null || typeof ports !== 'object') {
     throw new TabsError('tabs', 'were given no ports');
   }
 
-  return TABS.map(({ id, label }) => {
+  return shownTabs({ flare }).map(({ id, label }) => {
     const port = recordedPort(id, ports[id]);
 
     return { id, label, url: loopbackUrl(port), partition: partitionFor(id) };
@@ -91,8 +111,8 @@ export function tabsFor(ports) {
  * view it already holds. Neither is Electron: both are arguments, and an unused tab never
  * reaches either.
  */
-export function createTabHost({ ports, createView, present = () => {} }) {
-  const tabs = tabsFor(ports);
+export function createTabHost({ ports, flare = false, createView, present = () => {} }) {
+  const tabs = tabsFor(ports, { flare });
 
   if (typeof createView !== 'function') {
     throw new TabsError('tabs', 'have no view constructor');
