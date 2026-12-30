@@ -19,6 +19,8 @@ owner approves, and the alert is closed by a person, not by a commit.
 
 `fixed` here means a commit changed the code, not that a scanner agreed. For that, the number the
 next analysis of `main` reports is the only evidence, and it is in "What the merge proved" below.
+After 23-codeql-ledger-miss, alerts 12, 13 and 1 (as 14) are fixed again; whether that analysis
+agrees is the same open question, and the answer goes here when the run lands, not before.
 
 Alerts 12 and 13 were real: a README whose links rode on `https://attacker.example/?to=...releases`
 passed a test that claimed the install path links the releases page. It now anchors at the scheme and
