@@ -1,0 +1,44 @@
+name: codeql
+
+# Code scanning, on the one language this tree is written in. The shell, the supervisor and the
+# renderer are JavaScript with no framework and no build step, so `javascript-typescript` is the
+# whole matrix: a language nobody wrote is a run that finds nothing and costs the same clock.
+# The queries are `security-extended` - the pilot is worth more than the default suite's answer,
+# and the suite is fixed in the file so a change to what runs is a change a person reviews.
+#
+# Public repositories have code scanning on the free plan, so this workflow is the product
+# itself: the alerts tab, and the three triggers that keep it current - a pull request to main,
+# a push to main, and Monday's clock for the advisories published after the last commit.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript]
+    steps:
+      - uses: actions/checkout@v4
+      - name: initialize codeql
+        uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+      - name: analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
