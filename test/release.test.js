@@ -16,6 +16,7 @@ import {
   namedVersion,
   packagedGate,
   releaseNotes,
+  releasedList,
   runRelease,
   writtenPin,
 } from '../scripts/release.mjs';
@@ -47,6 +48,21 @@ function checkout(t) {
   writeFileSync(
     join(dir, 'package.json'),
     `${JSON.stringify({ name: 'skipparr', version: '0.0.0', private: true }, null, 2)}\n`,
+    'utf8',
+  );
+  // The release list a publish records itself in. A checkout without one is a refusal, not a
+  // release that quietly drops the file - `test/docs.test.js` reads this list back.
+  mkdirSync(join(dir, 'docs'), { recursive: true });
+  writeFileSync(
+    join(dir, 'docs', 'releases.json'),
+    `${JSON.stringify(
+      {
+        note: 'the releases a person can download',
+        releases: [{ tag: 'v0.0.0', published: '2026-12-01', latest: true }],
+      },
+      null,
+      2,
+    )}\n`,
     'utf8',
   );
 
@@ -234,7 +250,11 @@ test('the pin is written, the shell version bumped, and the release named at the
   assert.equal(written.apps.radarr.version, pin().apps.radarr.version, 'the two that did not move are untouched');
   assert.equal(JSON.parse(readFileSync(join(h.root, 'package.json'), 'utf8')).version, '0.0.1');
 
-  assert.deepEqual(h.handed.commit.files, ['upstream.json', 'package.json', NOTICES], 'one commit carries the pin, the version and the claim that names them');
+  assert.deepEqual(
+    h.handed.commit.files,
+    ['upstream.json', 'package.json', NOTICES, 'docs/releases.json'],
+    'one commit carries the pin, the version, the claim that names them and the release they record',
+  );
   const named = SERVICES.map((service) => `${service} ${written.apps[service].version}`).join(', ');
   assert.equal(
     h.handed.commit.message,
@@ -668,4 +688,68 @@ test('a dry run hashes the artefacts already built for the version it would rele
     assert.match(printed, new RegExp(`- \`${name}\` - sha256 \`${digest}\``), `${name} is printed with its measured digest`);
   }
   assert.match(printed, /This build is unsigned/, 'and the SmartScreen paragraph still rides in the notes');
+});
+
+test('a publish records its own tag as the newest release a person can download', async (t) => {
+  const h = harness(t);
+
+  await h.run();
+
+  const list = JSON.parse(readFileSync(join(h.root, 'docs', 'releases.json'), 'utf8'));
+  assert.deepEqual(
+    list.releases[0],
+    { tag: 'v0.0.1', published: '2026-12-20', latest: true },
+    'this run is the newest line, dated the day it published',
+  );
+  assert.equal(list.releases.filter((entry) => entry.latest).length, 1, 'exactly one release is latest');
+  assert.equal(list.releases[1].tag, 'v0.0.0', 'the entry that was latest is still there, just not latest');
+  assert.ok(h.handed.commit.files.includes('docs/releases.json'), 'and it rides in the same commit as the pin');
+});
+
+test('a release list that cannot record this tag refuses before the pin is written', async (t) => {
+  const h = harness(t);
+  writeFileSync(
+    join(h.root, 'docs', 'releases.json'),
+    JSON.stringify({ releases: [{ tag: 'v0.0.1', published: '2026-12-01', latest: true }] }),
+    'utf8',
+  );
+  const before = readFileSync(join(h.root, 'upstream.json'), 'utf8');
+
+  await assert.rejects(h.run(), (error) => {
+    assert.ok(error instanceof ReleaseError, `refused with ${error?.name}: ${error?.message}`);
+    assert.equal(error.where, 'releases.json', 'the refusal names the stage it came from');
+    assert.match(error.message, /already carries v0\.0\.1/, 'and says the tag it would duplicate');
+    return true;
+  });
+  assert.equal(readFileSync(join(h.root, 'upstream.json'), 'utf8'), before, 'a refusal leaves the pin as found');
+  assert.ok(!h.order.includes('commit'), 'and commits nothing');
+});
+
+test('releasedList puts the tag first, clears the old latest, and refuses a duplicate', () => {
+  const list = { note: 'x', releases: [{ tag: 'v0.1.1', published: '2026-12-30', latest: true }] };
+
+  const written = JSON.parse(releasedList(JSON.stringify(list), { version: '0.1.2', day: '2026-12-31' }));
+  assert.deepEqual(written.releases.map((entry) => [entry.tag, entry.latest]), [
+    ['v0.1.2', true],
+    ['v0.1.1', false],
+  ]);
+  assert.equal(written.note, 'x', 'the file keeps what it carried that this run does not own');
+
+  assert.throws(
+    () => releasedList(JSON.stringify(list), { version: '0.1.1', day: '2026-12-31' }),
+    /already carries v0\.1\.1/,
+  );
+  assert.throws(() => releasedList('{}', { version: '0.1.2', day: '2026-12-31' }), /no releases array/);
+  assert.throws(() => releasedList('not json', { version: '0.1.2', day: '2026-12-31' }), /is not JSON/);
+  assert.throws(() => releasedList(JSON.stringify(list), { version: '0.1.2', day: '31-12' }), /is not a date/);
+});
+
+test('a publish names itself in the shell, so package.json never claims an unpublished version', async (t) => {
+  const h = harness(t);
+
+  await h.run();
+
+  const shell = JSON.parse(readFileSync(join(h.root, 'package.json'), 'utf8'));
+  assert.equal(shell.version, '0.0.1', 'the shell carries the version this run released');
+  assert.equal(shell.released, '0.0.1', 'and names it as the one a person can install');
 });
