@@ -92,9 +92,16 @@ bytes it saw back. Making each write atomic would not change a decision; it woul
 
 ## What is open after this
 
-`scripts/fetch.mjs:94` builds the same release URL as `app/services/flaresolverr.mjs` did, from
-`upstream.json`, which `scripts/upstream.mjs` writes from a GitHub API payload. That is the same
-reading and was not among the thirteen. It belongs with the pin writer, not with this slice.
+`scripts/fetch.mjs:93` built the same release URL as `app/services/flaresolverr.mjs` did, from
+`upstream.json`, which `scripts/upstream.mjs` writes from a GitHub API payload. That was the same
+reading and was not among the thirteen, so CodeQL never filed it. It is closed now, in the file both
+scripts already share rather than in a third copy: `scripts/upstream.mjs` refuses an `asset` that is
+not a plain file name and an `repo` that is not GitHub's `owner/name`, and exports the one `assetUrl`
+that `flaresolverr.mjs` and `fetch.mjs` both call, which proves the origin by parsing its own result
+back. The pipeline URL for the pin on disk is byte-identical to what it built before.
+
+The nine rows below wait for the owner's dismissal decision and nothing else; none of them is a URL
+built from the pin.
 
 ## The test that holds this page
 

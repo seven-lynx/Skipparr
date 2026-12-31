@@ -97,6 +97,24 @@ test('a pin whose archive belongs to another version is refused', (t) => {
   );
 });
 
+/**
+ * An `asset` is a file name the pin's release carries, not a path: whatever it spells is appended
+ * to a download URL and to a destination directory, so a separator, a scheme or a space in it is a
+ * request the pin chose and the pipeline never meant to make. The four below are the shapes #54
+ * refused for `flaresolverr.mjs`, and the same reading belongs here.
+ */
+test('a pin whose asset is not a plain file name is refused', (t) => {
+  for (const asset of ['../evil.zip', 'Radarr 7.1.2.11103.zip', 'sub/evil.zip', 'https:evil.zip']) {
+    refuses(t, (copy) => (copy.apps.radarr.asset = asset), /radarr: asset is not a plain file name/);
+  }
+});
+
+test('every real pinned asset is a plain file name', () => {
+  for (const service of SERVICES) {
+    assert.match(pin().apps[service].asset, /^[A-Za-z0-9][\w.+-]*$/, `${service} pins a plain file name`);
+  }
+});
+
 test('a pin that is short a service, or carries a fourth, is refused', (t) => {
   refuses(t, (copy) => delete copy.apps.sonarr, /apps\.sonarr is missing/);
   refuses(

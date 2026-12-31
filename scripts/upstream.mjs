@@ -27,17 +27,25 @@ export const EXECUTABLES = Object.freeze({
 });
 
 const GENERATED = /^\d{4}-\d{2}-\d{2}$/;
-const REPO = /^[\w.-]+\/[\w.-]+$/;
+// The owner/name GitHub actually answers: no space, no `@`, no scheme, no `..` segment, and no
+// trailing dot on the owner - the spellings that turn a repository into a host or a path.
+const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/;
 const VERSION = /^\d+\.\d+\.\d+\.\d+$/;
-const ASSET = /\.zip$/;
+// A release asset is one file name: letters, digits, and the few separators a publisher uses. No
+// slash, no backslash, no colon, no space, so an `asset` read from a file can move which file of a
+// release is fetched and never which origin it comes from or where it lands on disk.
+const ASSET = /^[A-Za-z0-9][\w.+-]*$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const COMMIT = /^[0-9a-f]{40}$/;
+
+/** The one origin the pipeline downloads from. Spelled once; the pin's fields choose a path under it. */
+export const ORIGIN = 'https://github.com';
 
 /** What each field of a pinned app must look like, and what to say when it does not. */
 const RULES = [
   ['repo', REPO, 'is not an "owner/name" repository'],
   ['version', VERSION, 'is not four dotted numbers'],
-  ['asset', ASSET, 'is not a .zip archive'],
+  ['asset', ASSET, 'is not a plain file name'],
   ['sha256', SHA256, 'is not 64 lowercase hex characters'],
   ['commit', COMMIT, 'is not a 40 character commit'],
 ];
@@ -72,7 +80,11 @@ function validateApp(service, app) {
 
   // The asset is the archive of this version, so the version has to be in its name. A pin
   // whose asset belongs to the previous release downloads the wrong bytes under the right
-  // digest, which is worse than refusing.
+  // digest, which is worse than refusing. It is also a .zip, which the plain-name rule above
+  // does not spell out because the extension is a property of the archive, not of a file name.
+  if (!/\.zip$/.test(app.asset)) {
+    throw new PinError(`${service}: asset`, `is not a .zip archive (${app.asset})`);
+  }
   if (!app.asset.includes(app.version)) {
     throw new PinError(`${service}: asset`, `does not name version ${app.version} (${app.asset})`);
   }
@@ -225,6 +237,40 @@ export function pinFromRelease(repo, payload) {
  */
 export function latestUrl(app) {
   return `https://api.github.com/repos/${app.repo}/releases/latest`;
+}
+
+/**
+ * The release URL of one pinned archive, derived rather than stored.
+ *
+ * The pin carries `repo`, `version` and `asset`, and GitHub's download URL is a pure function
+ * of those three - a fourth copy in `upstream.json` could disagree with the other three. The
+ * origin is a literal and the result is parsed back before it is handed to a client, so a pin
+ * read from a file chooses the path under `github.com` and nothing else: each field is validated
+ * here, so a hand-edited pin that tried to move the request elsewhere is refused, not trusted.
+ * `scripts/fetch.mjs` names the service in the refusal, so a build log reads
+ * `radarr: asset is not a plain file name` rather than `asset: ...`.
+ */
+export function assetUrl(app, service = '') {
+  validateApp(service, app);
+  const { repo, version, asset } = app;  const url = `${ORIGIN}/${repo}/releases/download/v${version}/${asset}`;
+
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch (error) {
+    throw new PinError(`${service}: asset`, `does not form a release URL (${error.message})`);
+  }
+  if (parsed.origin !== ORIGIN) {
+    throw new PinError(`${service}: asset`, `is not on ${ORIGIN} (${parsed.origin})`);
+  }
+
+  // The two fields that could name a different origin each refused above leave the path, never
+  // the host: the origin is a literal, and a repo that carries an `@` or a dot fails REPO.
+  if (parsed.hostname !== 'github.com') {
+    throw new PinError(`${service}: repo`, `does not stay on github.com (${parsed.hostname})`);
+  }
+
+  return parsed.href;
 }
 
 /**
