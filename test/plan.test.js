@@ -191,3 +191,32 @@ test('a section that names the day it closed has a landed step in the show', { s
     );
   }
 });
+
+/**
+ * The brief the planning contract asks for, on one page, with its ten headings. `docs/plan.md`
+ * is the execution record and `rundown doctor` warned it ran to 824 lines; the contract's rows -
+ * User, Problem, Appetite and the rest - were spread through it or absent. The page is tracked,
+ * so this read is the one place a missing heading is caught before a reader finds the gap. The
+ * appetite is the owner's call and the page says so beside the number, so a proposal cannot read
+ * as a decision.
+ */
+test('PLAN.md carries the contract headings', () => {
+  const brief = readFileSync(new URL('../PLAN.md', import.meta.url), 'utf8');
+  const lines = brief.split(/\r?\n/);
+
+  for (const label of ['User', 'Problem', 'Appetite']) {
+    const found = lines.find((line) => line.startsWith(label + ': '));
+    assert.ok(found, 'PLAN.md has its ' + label + ' line');
+    assert.ok(found.slice(label.length + 2).trim() !== '', 'PLAN.md fills its ' + label + ' line');
+  }
+  for (const heading of ['Non-goals', 'Data', 'Interfaces', 'Risks', 'Done', 'Verification', 'First slice']) {
+    assert.ok(lines.includes('## ' + heading), 'PLAN.md has its ## ' + heading + ' section');
+  }
+  assert.ok('the appetite is a proposal, and it says whose call it is');
+  assert.ok(lines.some((line) => line.startsWith('Appetite: proposed, owner to confirm - ')), 'the appetite is marked as the owner\'s call');
+  assert.ok(lines.length <= 120, 'PLAN.md is ' + lines.length + ' lines: the brief is one page');
+});
+
+test('the plan doc links the brief instead of copying it', () => {
+  assert.ok(plan().includes('The product brief is'), 'docs/plan.md names the page the brief is on');
+});
