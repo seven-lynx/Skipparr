@@ -9,7 +9,7 @@ developer or agent runs in the repository.
 
 Every assertion in this guide traces to a source file (`path:line`) or to a
 command run in the checkout (output quoted). Anything that could not be proved
-is marked `unverified`. See [section 12](#12-proof-appendix) for the re-check
+is marked `unverified`. See [section 13](#13-proof-appendix) for the re-check
 table.
 
 ## Table of contents
@@ -25,7 +25,8 @@ table.
 - [9. Errors and troubleshooting](#9-errors-and-troubleshooting)
 - [10. Limits, guarantees and caveats](#10-limits-guarantees-and-caveats)
 - [11. For skill authors](#11-for-skill-authors)
-- [12. Proof appendix](#12-proof-appendix)
+- [12. Upgrading and rolling back](#12-upgrading-and-rolling-back)
+- [13. Proof appendix](#13-proof-appendix)
 
 ## 1. What this tool is
 
@@ -531,7 +532,54 @@ refused run's data directory for reading.
   place an upstream version lives; the record is `node rundown.mjs brief`
   reading `.rundown/` (local, never committed).
 
-## 12. Proof appendix
+## 12. Upgrading and rolling back
+
+Skipparr installs over itself. Run a newer installer on a machine that already carries
+Skipparr and it replaces the program tree - the shell, the bundled Radarr, Sonarr and
+Prowlarr binaries and `THIRD-PARTY-NOTICES.md` - and nothing else: your services keep
+their databases, and the data directory is not part of the installed tree
+(`scripts/package.mjs` `nsis: { oneClick: false, perMachine: false,
+allowToChangeInstallationDirectory: true }`; `docs/plan.md` Decisions).
+
+**What survives an upgrade.** Two directories, both under `%LOCALAPPDATA%\Skipparr`,
+neither written by the installer:
+
+- `skipparr.json` - Skipparr's own facts: that the wizard has run, the plan it saved
+  (media root and download client kind and URL, never a password), start-at-login and the
+  FlareSolverr toggle (`app/lifecycle.mjs` `STATE_FILE = 'skipparr.json'`).
+- `data\<service>\` - one directory per bundled service, holding that service's
+  `config.xml` and its SQLite databases: indexers, quality profiles, media paths and
+  download history. Skipparr does not read or rewrite them (`app/services/layout.mjs`
+  `dataDir`; `docs/plan.md` "Skipparr owns no library data"). FlareSolverr's
+  directory, `data\flaresolverr`, is the one exception: its executable is unpacked there,
+  and a new Skipparr leaves it where it is.
+
+**Which versions may upgrade to which.** Any release may be installed over any older one:
+the data is the services' own, and the installer carries no migration step and no version
+check. The one rule is the automatic update, which is not an install-over at all - the update check reads
+`latest.yml` from the newest release and compares it to the running version
+(`app/updater.mjs` `compareVersions`). A newer version is reported, not installed: the About
+panel says so and points at the releases page (`docs/plan.md` Decisions). To update,
+download and run the newer installer yourself.
+
+**Rolling back.** Keep the installer of the version you are leaving - the releases page
+keeps every tag, so `Skipparr-<version>-win-x64.exe` can always be downloaded again - and
+run it on a machine with Skipparr closed. It replaces the program tree exactly the way a
+forward install does, and the data directory is untouched by either direction, so a
+rollback needs no restore step. Copy `%LOCALAPPDATA%\Skipparr` somewhere else first if a
+service's own version was bumped under you: that is the one way a database can change
+shape, and Skipparr pins its three services unmodified so it cannot happen through an
+install.
+
+**Backup and restore.** The whole `%LOCALAPPDATA%\Skipparr` directory is the backup - it
+holds `skipparr.json` and `data\<service>\`. Copy it with Skipparr closed, so no service is
+holding a database open mid-write. Restore by closing Skipparr, copying the directory back
+over the same path, and starting the app: it reads `skipparr.json` for the wizard facts and
+each service opens the database it finds. A restore on another machine works the same way,
+provided the ports in each `config.xml` are free there; the services skip a port another
+process answers on and remember the one they took.
+
+## 13. Proof appendix
 
 Re-check table: the assertion, and how to re-prove it.
 

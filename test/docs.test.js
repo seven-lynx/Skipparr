@@ -335,3 +335,33 @@ test('the three checks fail on the copies that were stale on 2026-12-31', () => 
   const oldBuild = refuses((text) => `${text}\n\nSkipparr-0.1.1-win-x64.exe on a 0.2.0 tree\n`);
   assert.ok(artefacts(oldBuild).includes('0.1.1'), 'a build string no tree produced is read, not skipped');
 });
+
+/**
+ * The upgrade story is a checklist row a person has to be able to act on, so the test reads the
+ * parts of it rather than the heading: install-over-install, the two directories that survive, the
+ * version rule, the rollback and the backup. A section that loses one of them reads complete and
+ * leaves a person who is stuck with no next step, which is why each part is asserted by itself.
+ */
+test('the guide tells a person how to upgrade and how to roll back', () => {
+  const guide = doc('docs/user-guide.md');
+  const section = /^## 12\. Upgrading and rolling back$\n([\s\S]*?)(?=^## )/m.exec(guide);
+
+  assert.ok(section, 'the guide has an upgrade and rollback section of its own');
+  const text = section[1];
+  assert.match(text, /\*\*What survives an upgrade\.\*\*/, 'the section names what an install leaves alone');
+  assert.match(text, /`skipparr\.json`/, 'the state file is one of the two directories a person must keep');
+  assert.match(text, /`data\\<service>\\`/, 'the service data directory is named, not implied');
+  assert.match(text, /\*\*Which versions may upgrade to which\.\*\*/, 'the section says which versions may be installed over which');
+  assert.match(text, /\*\*Rolling back\.\*\*[\s\S]*keep the installer of the version you are leaving/i, 'a rollback keeps the installer it leaves');
+  assert.match(text, /the data directory is untouched by either direction/, 'a rollback says the data survives it');
+  assert.match(text, /\*\*Backup and restore\.\*\*[\s\S]*with Skipparr closed/i, 'a backup is taken with the app closed');
+});
+
+test("the upgrade section's heading is the one the table of contents links", () => {
+  const guide = doc('docs/user-guide.md');
+
+  assert.match(guide, /^- \[12\. Upgrading and rolling back\]\(#12-upgrading-and-rolling-back\)$/m, 'the contents list the section');
+  assert.match(guide, /^- \[13\. Proof appendix\]\(#13-proof-appendix\)$/m, 'the appendix moved with it');
+  assert.doesNotMatch(guide, /^## 12\. Proof appendix$/m, 'no section keeps the old number');
+  assert.match(guide, /^## 13\. Proof appendix$/m, 'the appendix carries its new number');
+});
