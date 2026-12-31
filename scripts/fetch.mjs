@@ -22,7 +22,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 
 import { pause, renameIntoPlace } from './rename.mjs';
-import { EXECUTABLES, SERVICES, readPin } from './upstream.mjs';
+import { EXECUTABLES, SERVICES, assetUrl, readPin } from './upstream.mjs';
+
+export { assetUrl };
 
 /**
  * The downloader, the digest check it refuses to skip, and the extractor that puts a verified
@@ -85,15 +87,10 @@ export class VendorError extends Error {
 }
 
 /**
- * The release URL of a pinned archive, derived rather than stored.
- *
- * The pin carries `repo`, `version` and `asset`, and GitHub's download URL is a pure function
- * of those three. A fourth copy in `upstream.json` could disagree with the other three.
+ * The release URL is `upstream.mjs`'s, re-exported: the pin reader validates the three fields and
+ * parses its own result back to prove the origin, so the downloader and the pin share one check
+ * rather than two that could drift. `app` is one entry of `pin.apps`.
  */
-export function assetUrl(app) {
-  return `https://github.com/${app.repo}/releases/download/v${app.version}/${app.asset}`;
-}
-
 /** The sha256 of a file's bytes, lowercase hex. Streamed, so a 100 MB archive is never held. */
 export async function sha256File(file) {
   const hash = createHash('sha256');
@@ -112,7 +109,7 @@ export async function sha256File(file) {
  * on the destination's, which turns the final `rename` into a move instead of a copy.
  */
 export async function downloadAsset(service, app, { dir, get, tmp = tmpdir() }) {
-  const url = assetUrl(app);
+  const url = assetUrl(app, service);
 
   let response;
   try {

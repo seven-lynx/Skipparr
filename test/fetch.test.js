@@ -102,6 +102,30 @@ test('a digest that matches puts the archive in the directory under its pinned n
   assert.deepEqual(readdirSync(tmp), [], 'the scratch directory is cleared');
 });
 
+test('the download URL refuses an asset that is not a plain file name', () => {
+  const app = pinned('radarr');
+
+  for (const asset of ['../evil.zip', 'Radarr 7.1.2.11103.zip', 'sub/evil.zip', 'https:evil.zip']) {
+    assert.throws(
+      () => assetUrl({ ...app, asset }, 'radarr'),
+      /radarr: asset is not a plain file name/,
+      `${JSON.stringify(asset)} was not refused`,
+    );
+  }
+});
+
+test('a repo that would move the request off github.com is refused', () => {
+  const app = pinned('radarr');
+
+  for (const repo of ['evil.example/x', 'github.com@evil.example/x', '../x', 'x/y?z']) {
+    assert.throws(
+      () => assetUrl({ ...app, repo }, 'radarr'),
+      /radarr: repo is not an/,
+      `${repo} was not refused`,
+    );
+  }
+});
+
 test('a digest that disagrees leaves no file in vendor and refuses', async (t) => {
   const dir = join(scratch(t, 'vendor'), 'downloads');
   const tmp = scratch(t, 'tmp');
