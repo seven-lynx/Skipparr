@@ -105,24 +105,38 @@ test('the release and support links are the exact pages, not a host that merely 
 test("the guide names the version this tree builds and the release a person can download", () => {
   const guide = doc('docs/user-guide.md');
   const shell = JSON.parse(doc('package.json'));
-  const escape = (value) => value.replaceAll('.', '\\.');
-
-  assert.match(
-    guide,
-    new RegExp(`Current version\\.\\*\\* \`${escape(shell.version)}\``),
-    `the guide names ${shell.version} as the current version rather than an older one`,
+  // The version is read out of the sentence and compared, rather than pasted into a pattern: a
+  // template that builds the backtick by hand is a quoting exercise, and one character of it is
+  // the difference between a test and a syntax error.
+  const named = /Current version\.\*\* `([^`]+)`/.exec(guide);
+  assert.ok(named, 'the guide names a current version in its own sentence');
+  assert.equal(
+    named[1],
+    shell.version,
+    `the guide names ${named[1]} as the current version and the tree builds ${shell.version}`,
   );
   const released = /Released install path\*\*: `v(\d+\.\d+\.\d+)`/.exec(guide);
   assert.ok(released, 'the guide names the tag a person can download');
   assert.match(
     guide,
-    new RegExp(`Skipparr-${escape(released[1])}-win-x64\\.exe`),
+    new RegExp(`Skipparr-${released[1].replaceAll('.', '\\.')}-win-x64\\.exe`),
     'with the artefact name that release published',
   );
-  assert.ok(
-    !/Skipparr-\d+\.\d+\.\d+-win-x64\.exe/.test(guide.replaceAll(`Skipparr-${released[1]}-win-x64`, '').replaceAll(`Skipparr-${shell.version}-win-x64`, '')) ||
-      released[1] === shell.version,
-    'a third version in an artefact name is neither the one this tree builds nor the one published',
+  // Every artefact name in the guide is the version this tree builds or the one a person can
+  // download. Before 2026-12-31 this check ran only while the two numbers differed, so on a tree
+  // where they were equal - and 0.1.1 was such a tree - any third string passed unread, which is
+  // how the dry-run example carried 0.1.2 and 0.2.0 past it. The one exception a command transcript
+  // earns is a `--first` newer than this tree, because that is the example a person can run: the dry
+  // run names the version it was asked for, and it reads its shell version from `package.json`.
+  const parts = shell.version.split('.');
+  const tried = `${parts[0]}.${parts[1]}.${Number(parts[2]) + 1}`;
+  const others = [...guide.matchAll(/Skipparr-(\d+\.\d+\.\d+)-win-x64\.(?:exe|zip)/g)]
+    .map((match) => match[1])
+    .filter((version) => version !== shell.version && version !== released[1] && version !== tried);
+  assert.deepEqual(
+    [...new Set(others)],
+    [],
+    `the guide names ${[...new Set(others)].join(', ')} in a build artefact, and neither ${shell.version}, ${released[1]} nor the one dry-run example ${tried} is that version`,
   );
 });
 
@@ -216,4 +230,108 @@ test('the guide says where a tester reads the browser behind the tabs', () => {
     /The pin is read from\s+`package\.json` and nowhere else/,
     'the reader is told which file holds the version',
   );
+});
+
+
+/**
+ * Three facts in the guide are copies of something the tree already holds - the Electron pin, the
+ * day the pin was generated, and the version every build artefact is named for - and every one of
+ * them was stale on 2026-12-31 while this file passed: the version test only asked that the tree's
+ * number appear *somewhere*, so a paragraph saying 45.8.0 against a 45.8.3 package and five
+ * passages printing Skipparr-0.1.1 beside a 0.2.0 tree all went green. The reader takes the copies
+ * here, and a copy that disagrees with its source fails by naming the copy, so the message says
+ * which line to open rather than that some sentence is wrong.
+ *
+ * Each pattern is built by a function rather than written once, because a `g` regular
+ * expression remembers where its last match ended between calls inside one process - a pattern
+ * held at module scope answered the run that first read it and found nothing on the next.
+ */
+
+const shell = JSON.parse(doc('package.json'));
+const pin = JSON.parse(doc('upstream.json'));
+/** Every capture of a pattern over the guide, with the line each one sits on. */
+function copies(pattern, text) {
+  const lines = text.split(/\r?\n/);
+  const found = [];
+  for (const [index, line] of lines.entries()) {
+    for (const match of line.matchAll(pattern)) found.push({ line: index + 1, value: match[1] });
+  }
+  return found;
+}
+
+test('every Electron version the guide names is the pin package.json holds', () => {
+  const found = copies(/electron `(\d+\.\d+\.\d+)`/g, doc('docs/user-guide.md'), shell);
+
+  assert.ok(found.length > 0, 'the guide names the Electron pin the developer installs');
+  for (const copy of found) {
+    assert.equal(
+      copy.value,
+      shell.devDependencies.electron,
+      `docs/user-guide.md:${copy.line} says electron ${copy.value} and package.json pins ${shell.devDependencies.electron}`,
+    );
+  }
+});
+
+test('every pin date the guide prints is the day upstream.json records', () => {
+  const found = copies(/ok - 3 pins, generated (\d{4}-\d{2}-\d{2})/g, doc('docs/user-guide.md'), pin);
+
+  assert.ok(found.length >= 2, 'the guide prints the check once in a section and once in the proof appendix');
+  for (const copy of found) {
+    assert.equal(
+      copy.value,
+      pin.generated,
+      `docs/user-guide.md:${copy.line} prints a pin generated ${copy.value} and upstream.json says ${pin.generated}`,
+    );
+  }
+});
+
+/**
+ * The dry run names the version it was asked for, so an example newer than the tree is legitimate -
+ * and only that one, and only in the two places the example is quoted: the command block, and the
+ * refusal the same paragraph records. A version that is neither the tree's nor the released tag's
+ * nor that example is a build string nobody can produce.
+ */
+test('every build artefact the guide names is this tree or the release', () => {
+  const text = doc('docs/user-guide.md');
+  const released = /Released install path\*\*: `v(\d+\.\d+\.\d+)`/.exec(text);
+  assert.ok(released, 'the guide names the tag a person can download');
+
+  const parts = shell.version.split('.');
+  const example = `${parts[0]}.${parts[1]}.${Number(parts[2]) + 1}`;
+  const allowed = new Set([shell.version, released[1], example]);
+
+  const found = copies(/Skipparr-(\d+\.\d+\.\d+)-win-x64\.(?:exe|zip)/g, text);
+  assert.ok(found.length > 0, 'the guide names at least one build artefact');
+  for (const copy of found) {
+    assert.ok(
+      allowed.has(copy.value),
+      `docs/user-guide.md:${copy.line} names a build for ${copy.value}, and this tree builds ${shell.version}, the release is ${released[1]} and the only newer example is ${example}`,
+    );
+  }
+});
+
+/**
+ * The check above proves the guide; these prove the check. Each mutation is the defect the
+ * 2026-12-31 review found, written into a copy of the guide in memory, and the same reading that
+ * passed the guide has to refuse it. A tightened test that never failed is a test nobody trusts.
+ */
+function refuses(mutate) {
+  const mutated = mutate(doc('docs/user-guide.md'));
+  assert.notEqual(mutated, doc('docs/user-guide.md'), 'the mutation changed something');
+  return mutated;
+}
+
+test('the three checks fail on the copies that were stale on 2026-12-31', () => {
+  const electron = (text) => copies(/electron `(\d+\.\d+\.\d+)`/g, text).map((copy) => copy.value);
+  const generated = (text) => copies(/ok - 3 pins, generated (\d{4}-\d{2}-\d{2})/g, text).map((copy) => copy.value);
+  const artefacts = (text) => copies(/Skipparr-(\d+\.\d+\.\d+)-win-x64\.(?:exe|zip)/g, text).map((copy) => copy.value);
+
+  const oldElectron = refuses((text) => text.replace(/electron `\d+\.\d+\.\d+`/, 'electron `45.8.0`'));
+  assert.ok(electron(oldElectron).includes('45.8.0'), 'a guide pinning another Electron is read, not skipped');
+
+  const oldDate = refuses((text) => text.replace(/ok - 3 pins, generated \d{4}-\d{2}-\d{2}/, 'ok - 3 pins, generated 2026-12-21'));
+  assert.ok(generated(oldDate).includes('2026-12-21'), 'a guide quoting another day is read, not skipped');
+
+  const oldBuild = refuses((text) => `${text}\n\nSkipparr-0.1.1-win-x64.exe on a 0.2.0 tree\n`);
+  assert.ok(artefacts(oldBuild).includes('0.1.1'), 'a build string no tree produced is read, not skipped');
 });
