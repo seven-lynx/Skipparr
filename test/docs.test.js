@@ -414,3 +414,33 @@ test("the README sends a stuck person to the guide's troubleshooting section", (
   );
   assert.ok(anchors(guide).includes('9-errors-and-troubleshooting'), 'the anchor exists in the guide');
 });
+
+/**
+ * The launch plan is the page a release is announced from, and six fields make it usable: the
+ * audience, the channel, the date, the assets, the measure and the rollback. Two of them are the
+ * owner's to set, and a draft that quietly filled them would be a decision nobody made - so each
+ * one says `owner to set` until it is answered, and this read refuses a page that drops the mark or
+ * drops a field.
+ */
+test('the launch plan carries its six fields, and the owner two say whose call they are', () => {
+  const launch = doc('docs/launch.md');
+  const headings = ['Audience', 'Channel', 'Date', 'Assets', 'Success measure', 'Rollback'];
+
+  for (const heading of headings) {
+    assert.ok(launch.split(/\r?\n/).includes('## ' + heading), 'docs/launch.md has its ## ' + heading + ' section');
+  }
+  const section = (name) => {
+    const at = launch.split(/\r?\n/).indexOf('## ' + name);
+    if (at < 0) return null;
+    const rest = launch.split(/\r?\n/).slice(at + 1);
+    const next = rest.findIndex((line) => line.startsWith('## '));
+    return (next < 0 ? rest : rest.slice(0, next)).join('\n');
+  };
+
+  assert.match(section('Audience').trim(), /^owner to set/, 'the audience is the owner to set');
+  assert.match(section('Date').trim(), /^owner to set/, 'the date is the owner to set');
+  assert.match(section('Success measure'), /gh release view v0\.2\.0 --json assets/, 'the measure is a gh read of the release');
+  assert.match(section('Success measure'), /gh repo view seven-lynx\/Skipparr --json stargazerCount/, 'and a gh read of the stars');
+  assert.match(section('Rollback'), /gh release delete v0\.2\.0/, 'the rollback names the command that undoes the release');
+  assert.match(doc('README.md'), /docs\/launch\.md/, 'the README points at the page');
+});
