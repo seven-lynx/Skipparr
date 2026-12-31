@@ -14,7 +14,7 @@
     "node": ">=22"
   },
   "devDependencies": {
-    "electron": "45.8.0",
+    "electron": "45.8.3",
     "electron-builder": "26.18.0"
   },
   "license": "GPL-3.0-only"

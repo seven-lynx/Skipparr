@@ -15,10 +15,14 @@ import {
  * Electron's own feed, answered by this file.
  *
  * Nothing here reaches GitHub. The recording in `test/fixtures/` is what `releases/latest` returned on
- * 2026-12-20, and every other payload is that recording with one field moved, so "current" is a feed
+ * 2026-12-30, and every other payload is that recording with one field moved, so "current" is a feed
  * that agrees with `package.json` rather than a string chosen to match an expectation. What is left to
  * prove is the judgement: which of the three states the pin is in, what the run prints, and the exit
  * code a schedule reads.
+ *
+ * A test that needs a newer release than the pin derives it rather than spelling it, because a spelled
+ * version stops being newer the day the pin catches up - which is how this file broke on the step that
+ * took `45.8.3`.
  */
 
 /** The pin, read fresh per test: a cached copy would hide an edit made mid-run. */
@@ -32,7 +36,7 @@ function pinning(version) {
   return { ...current, devDependencies: { ...current.devDependencies, electron: version } };
 }
 
-/** Electron's `releases/latest`, as GitHub returned it on 2026-12-20. */
+/** Electron's `releases/latest`, as GitHub returned it on 2026-12-30. */
 function recording() {
   return JSON.parse(readFileSync(new URL('fixtures/electron-release.json', import.meta.url), 'utf8'));
 }
@@ -40,6 +44,12 @@ function recording() {
 /** A payload whose tag is `version`: the recording with its one moving field replaced. */
 function release(version, published = '2026-12-18T04:10:59Z') {
   return { ...recording(), tag_name: `v${version}`, published_at: published };
+}
+
+/** One patch above a version, so a payload is newer than the pin without spelling a number. */
+function newer(version) {
+  const [major, minor, patch] = version.split('.').map(Number);
+  return `${major}.${minor}.${patch + 1}`;
 }
 
 /** A client that answers one payload, and records the URLs it was asked for. */
@@ -80,8 +90,8 @@ test('three dotted numbers compare as numbers, not as strings', () => {
 
 test('the recorded payload reads as the release GitHub published', async () => {
   assert.deepEqual(await latestElectron({ get: feed(recording()).get }), {
-    version: '45.8.2',
-    published: '2026-12-18',
+    version: pinnedElectron(pkg()),
+    published: '2026-12-30',
   });
 });
 
@@ -96,7 +106,7 @@ test('a feed at the pin is current, says so, and exits 0', async () => {
 
 test('a newer patch is behind, names both versions, and exits 1', async () => {
   const pinned = pinnedElectron(pkg());
-  const latest = '45.8.2';
+  const latest = newer(pinned);
   const answer = await checkElectron(pkg(), { get: feed(release(latest)).get });
 
   assert.equal(answer.state, 'behind');
@@ -106,18 +116,21 @@ test('a newer patch is behind, names both versions, and exits 1', async () => {
 });
 
 test('a minor bump outranks a patch, so the month is not called green', async () => {
-  const answer = await checkElectron(pinning('45.8.2'), { get: feed(release('46.0.0')).get });
+  const [major] = pinnedElectron(pkg()).split('.');
+  const answer = await checkElectron(pkg(), { get: feed(release(`${Number(major) + 1}.0.0`)).get });
 
   assert.equal(answer.state, 'behind');
   assert.equal(answer.code, 1);
 });
 
 test('a hand bump the feed has not published is ahead, and is not a failure', async () => {
-  const answer = await checkElectron(pinning('45.9.0'), { get: feed(release('45.8.2')).get });
+  const pinned = pinnedElectron(pkg());
+  const taken = newer(pinned);
+  const answer = await checkElectron(pinning(taken), { get: feed(release(pinned)).get });
 
   assert.equal(answer.state, 'ahead');
   assert.equal(answer.code, 0, 'the bump is already taken, so nothing is owed');
-  assert.match(answer.line, /is ahead of the feed's 45\.8\.2/);
+  assert.match(answer.line, new RegExp(`is ahead of the feed's ${pinned.replaceAll('.', '\\.')}`));
 });
 
 test('a feed that refuses is a DepsError naming the URL, not an unhandled rejection', async () => {
@@ -168,7 +181,7 @@ test('a release that is not published yet is refused rather than read', async ()
 });
 
 test('the read asks one URL, once', async () => {
-  const client = feed(release('45.8.2'));
+  const client = feed(release(pinnedElectron(pkg())));
 
   await checkElectron(pkg(), { get: client.get });
   assert.deepEqual(client.urls, [latestUrl()]);
