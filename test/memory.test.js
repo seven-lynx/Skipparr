@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { MemoryError, workingSetBytes } from '../app/memory.mjs';
 import { aboutMarkup, measuredFigure } from '../app/renderer/about.js';
@@ -81,4 +82,20 @@ test('the panel says unknown in every slot it was given nothing for', () => {
   assert.match(html, /data-memory>unknown</);
   assert.match(html, /data-update="unknown"/);
   assert.match(html, /<span class="value">unknown<\/span>/, 'the version slot too');
+});
+
+/**
+ * A person who opens About to find out what they have installed is asking two questions: which
+ * version, and under what terms. The panel answered the first and nothing answered the second,
+ * although `package.json` says GPL-3.0-only and every release carries THIRD-PARTY-NOTICES.md for
+ * the three bundled programs. The row is held to `package.json` rather than to a copy, so a licence
+ * change lands in the panel in the same edit.
+ */
+test('the About panel names the licence the package declares and points at the notices', () => {
+  const shell = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const html = aboutMarkup({ version: '0.2.0', memory: BYTES });
+
+  assert.match(html, /<span class="label">Licence<\/span><span class="value" data-licence>GPL-3\.0-only<\/span>/, 'the row names the identifier');
+  assert.equal(shell.license, 'GPL-3.0-only', 'the row says what package.json declares');
+  assert.match(html, /THIRD-PARTY-NOTICES\.md/, 'the reader is sent to the bundled programs\' notices');
 });

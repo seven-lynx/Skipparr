@@ -13,10 +13,18 @@ import { UNKNOWN, escapeText } from './status.js';
  * process sums what Electron reported about its own processes (`app/memory.mjs`) and hands the
  * bytes over, so this module only chooses the unit. A reading nobody made is `unknown`, never
  * `0 MB`.
+ *
+ * The licence row is fixed text rather than a reading: Skipparr is GPL-3.0-only and every release
+ * carries `THIRD-PARTY-NOTICES.md` for the three programs it bundles, both facts stated in
+ * `package.json` and `README.md` and neither visible from inside the app until this row.
  */
 
 /** The units a figure is written in, and the ones this product will ever need. */
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+
+/** What the panel says about the licence: the identifier, and where the bundled programs' are. */
+const LICENCE = 'GPL-3.0-only';
+const LICENCE_NOTE = 'Bundled programs keep their own licences: see THIRD-PARTY-NOTICES.md, shipped beside the app.';
 
 /**
  * One measured figure with its unit, or `unknown`.
@@ -85,7 +93,9 @@ export function aboutMarkup({ version, update, memory } = {}) {
     `  <div class="row"><span class="label">Skipparr</span><span class="value">${escapeText(shown)}</span></div>`,
     `  <div class="row"><span class="label">Updates</span><span class="value">${answer.label}</span></div>`,
     `  <div class="row"><span class="label">Memory</span><span class="value" data-memory>${escapeText(measured)}</span></div>`,
+    `  <div class="row"><span class="label">Licence</span><span class="value" data-licence>${LICENCE}</span></div>`,
     answer.note === '' ? null : `  <p class="note">${answer.note}</p>`,
+    `  <p class="note">${escapeText(LICENCE_NOTE)}</p>`,
     '</div>',
   ];
 

@@ -165,3 +165,29 @@ test('every segment folder has its section in the plan doc', { skip: planAbsent 
     );
   }
 });
+
+/**
+ * A slice that is still open has no day, and the two checks above only read a slice that says it
+ * closed. Segment 33 was carved and its two steps landed while its section was missing altogether,
+ * because `docs/plan.md` is tracked and a step whose Verify runs one test file never reads it: the
+ * folder was local and the section was not, and `plan.test.js` - the one place that compares them -
+ * was not the gate of either step. This reads the other way round from the roster check: a section
+ * that names the day its gate closed must have a step the show records as done, so the plan cannot
+ * say a slice shipped when nothing did.
+ */
+test('a section that names the day it closed has a landed step in the show', { skip: planAbsent || showAbsent }, () => {
+  const events = readFileSync(new URL('../.rundown/events.jsonl', import.meta.url), 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line));
+  const landed = new Set(events.filter((event) => event.kind === 'done').map((event) => String(event.id ?? '').split('/')[0]));
+
+  for (const match of readFileSync(PLAN_URL, 'utf8').matchAll(/^## Segment (\d+): ([^\n]*)\n([\s\S]*?)(?=^## |(?![\s\S]))/gm)) {
+    const [, ordinal, title, body] = match;
+    if (!/^It closed on its gate on \d{4}-\d{2}-\d{2}\.$/m.test(body)) continue;
+    assert.ok(
+      [...landed].some((folder) => Number(/^0*(\d+)/.exec(folder)?.[1]) === Number(ordinal)),
+      `Segment ${ordinal} "${title.trim()}" says it closed and no step of it is recorded done`,
+    );
+  }
+});
