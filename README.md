@@ -42,6 +42,8 @@ The user guide is `docs/user-guide.md`: install, first run, the command referenc
 
 Something not working? [The troubleshooting section of the user guide](docs/user-guide.md#9-errors-and-troubleshooting) lists the refusals Skipparr, the installer and the bundled services print, what each one means and what to do about it. If your problem is not there, the guide's [upgrading, rolling back and backup section](docs/user-guide.md#12-upgrading-and-rolling-back) says what an install replaces and what it leaves alone.
 
+The launch plan for the next release - audience, channel, date, assets, the measure and the rollback - is docs/launch.md.
+
 ## Support
 
 Questions, bug reports and feature requests: open an issue at
