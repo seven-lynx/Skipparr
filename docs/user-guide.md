@@ -9,7 +9,7 @@ developer or agent runs in the repository.
 
 Every assertion in this guide traces to a source file (`path:line`) or to a
 command run in the checkout (output quoted). Anything that could not be proved
-is marked `unverified`. See [section 12](#12-proof-appendix) for the re-check
+is marked `unverified`. See [section 13](#13-proof-appendix) for the re-check
 table.
 
 ## Table of contents
@@ -25,7 +25,8 @@ table.
 - [9. Errors and troubleshooting](#9-errors-and-troubleshooting)
 - [10. Limits, guarantees and caveats](#10-limits-guarantees-and-caveats)
 - [11. For skill authors](#11-for-skill-authors)
-- [12. Proof appendix](#12-proof-appendix)
+- [12. Upgrading and rolling back](#12-upgrading-and-rolling-back)
+- [13. Proof appendix](#13-proof-appendix)
 
 ## 1. What this tool is
 
@@ -81,8 +82,9 @@ and republishes Skipparr whenever any of the three upstreams ships a release
 
 - Node 22 or newer. `package.json` declares `"engines": { "node": ">=22" }`.
   This machine ran `node --version` -> `v24.24.0` (satisfies the floor).
-- Only two devDependencies, both pinned exact: electron `45.8.0` and
-  electron-builder `26.18.0` (`package.json`).
+- Only two devDependencies, both pinned exact: electron `45.8.3` and
+  electron-builder `26.18.0` (`package.json`). `node scripts/deps.mjs --check` printed
+  `electron  45.8.3  is the latest release (published 2026-12-30)` (2026-12-31, exit 0).
 - Build commands (`README.md` "Working on it"):
 
 ```powershell
@@ -101,7 +103,7 @@ node scripts/upstream.mjs --check
 Output captured in this checkout:
 
 ```text
-ok - 3 pins, generated 2026-12-21
+ok - 3 pins, generated 2026-12-30
 ```
 
 (exit 0). `node scripts/badges.mjs --check` also passed ->
@@ -117,7 +119,7 @@ Developer quick start, real output captured in this checkout:
 
 ```powershell
 node scripts/upstream.mjs --check
-# ok - 3 pins, generated 2026-12-21        (exit 0)
+# ok - 3 pins, generated 2026-12-30        (exit 0)
 
 node scripts/notices.mjs --check
 # THIRD-PARTY-NOTICES.md is the pin's own rendering   (exit 0)
@@ -125,27 +127,32 @@ node scripts/notices.mjs --check
 node scripts/badges.mjs --check
 # ok   2 badge(s) current                  (exit 0)
 
-node scripts/release.mjs --dry-run --first 0.1.2
+node scripts/release.mjs --dry-run --first 0.2.1
 ```
 
 The dry-run printed (nothing written, no network for `--first`):
 
 ```text
-would release 0.1.2 (the shell says 0.1.1), pin generated 2026-12-30
+would release 0.2.1 (the shell says 0.2.0), pin generated 2026-12-31
 would download 3 pinned archives:
   radarr   Radarr.master.7.1.2.11103.windows-core-x64.zip
   sonarr   Sonarr.main.4.0.20.3014.win-x64.zip
   prowlarr Prowlarr.master.3.2.1.5871.windows-core-x64.zip
 would build:
-  Skipparr-0.2.0-win-x64.exe
-  Skipparr-0.2.0-win-x64.zip
+  Skipparr-0.2.1-win-x64.exe
+  Skipparr-0.2.1-win-x64.zip
 would start, before anything is published:
   win-unpacked\Skipparr.exe --selftest
-sha256 is computed from the built bytes: no 0.2.0 artefact is in ...\build\artifacts yet
+sha256 is computed from the built bytes: no 0.2.1 artefact is in ...\build\artifacts yet
 would publish these notes:
-# Skipparr 0.1.2
+
+# Skipparr 0.2.1
 ...
 ```
+
+`--first` must name a version newer than `package.json`'s, so `--first 0.1.2` on this tree is
+refused before anything is read: `refused: version 0.1.2 is not newer than the shell's 0.2.0`
+(exit 1, 2026-12-31).
 
 **End user quick start.** Run the installer (or unzip the portable zip),
 launch Skipparr, answer the three first-run questions (media root, download
@@ -286,7 +293,8 @@ normal output goes to stdout.
   neither `--publish` nor `--dry-run` is given, or when `--first` has no value.
   Without `--first`, both modes read the three feeds first (network); with
   `--first`, the feeds are not read and only the gate decides. Real
-  `--dry-run --first 0.1.2` output is in [section 3](#3-quick-start).
+  `--dry-run --first 0.2.1` output is in [section 3](#3-quick-start); `--first` must be newer
+  than `package.json`'s version or the run is refused before the feeds are read.
 - **`notices.mjs [--check]`** - write `THIRD-PARTY-NOTICES.md` from the pin
   (default, says `wrote` or `unchanged`, exit 0), or `--check` (exit 0
   current, 1 missing/drifted, 2 pin unreadable). `--help`/`-h` prints usage
@@ -311,7 +319,7 @@ normal output goes to stdout.
   watcher, the hand-pin procedure, and tests (`docs/plan.md` "The pin").
   FlareSolverr's pin is `app/services/flaresolverr.json`, kept out of this file
   so the release pipeline and its notices stay on the three bundled programs.
-- **`package.json`** - Skipparr's own version (0.1.1), `main`
+- **`package.json`** - Skipparr's own version (0.2.0), `main`
   (`app/main.mjs`), pinned electron devDependency.
 - **`skipparr.json`** under `%LOCALAPPDATA%\Skipparr` - wizard done fact,
   saved plan (no credentials), start-at-login, and `flaresolverrEnabled`
@@ -338,7 +346,7 @@ normal output goes to stdout.
   `YYYY-MM-DD`. Exactly three apps, no others.
 - **`manifest.json`** (assembled tree) - real example from
   `build/Skipparr/manifest.json` (abridged): `name: skipparr`,
-  `version: 0.1.1`, `pin: 2026-12-30`, `parts: [app, package.json, vendor,
+  `version: 0.2.0`, `pin: 2026-12-30`, `parts: [app, package.json, vendor,
   licenses, THIRD-PARTY-NOTICES.md]`, and per app `version`, `asset`,
   `sha256`, `commit`, `exe: vendor/<s>/<S>.exe`, `licence`,
   `licenceSha256`, `band` (null means self-contained).
@@ -346,7 +354,7 @@ normal output goes to stdout.
   key, in the order BindAddress, Port, LaunchBrowser, ApiKey,
   UpdateMechanism, UpdateAutomatically, AnalyticsEnabled
   (`app/services/layout.mjs` `configXml`).
-- **`latest.yml`** (update feed) - first fact is `version: 0.1.1`, then a
+- **`latest.yml`** (update feed) - first fact is `version: 0.2.0`, then a
   `files` list with url, sha512, size (`build/artifacts/latest.yml`).
 - **`THIRD-PARTY-NOTICES.md`** - rendered from the pin: one section per
   program with repository, version, source commit, Windows archive, license.
@@ -524,14 +532,61 @@ refused run's data directory for reading.
   place an upstream version lives; the record is `node rundown.mjs brief`
   reading `.rundown/` (local, never committed).
 
-## 12. Proof appendix
+## 12. Upgrading and rolling back
+
+Skipparr installs over itself. Run a newer installer on a machine that already carries
+Skipparr and it replaces the program tree - the shell, the bundled Radarr, Sonarr and
+Prowlarr binaries and `THIRD-PARTY-NOTICES.md` - and nothing else: your services keep
+their databases, and the data directory is not part of the installed tree
+(`scripts/package.mjs` `nsis: { oneClick: false, perMachine: false,
+allowToChangeInstallationDirectory: true }`; `docs/plan.md` Decisions).
+
+**What survives an upgrade.** Two directories, both under `%LOCALAPPDATA%\Skipparr`,
+neither written by the installer:
+
+- `skipparr.json` - Skipparr's own facts: that the wizard has run, the plan it saved
+  (media root and download client kind and URL, never a password), start-at-login and the
+  FlareSolverr toggle (`app/lifecycle.mjs` `STATE_FILE = 'skipparr.json'`).
+- `data\<service>\` - one directory per bundled service, holding that service's
+  `config.xml` and its SQLite databases: indexers, quality profiles, media paths and
+  download history. Skipparr does not read or rewrite them (`app/services/layout.mjs`
+  `dataDir`; `docs/plan.md` "Skipparr owns no library data"). FlareSolverr's
+  directory, `data\flaresolverr`, is the one exception: its executable is unpacked there,
+  and a new Skipparr leaves it where it is.
+
+**Which versions may upgrade to which.** Any release may be installed over any older one:
+the data is the services' own, and the installer carries no migration step and no version
+check. The one rule is the automatic update, which is not an install-over at all - the update check reads
+`latest.yml` from the newest release and compares it to the running version
+(`app/updater.mjs` `compareVersions`). A newer version is reported, not installed: the About
+panel says so and points at the releases page (`docs/plan.md` Decisions). To update,
+download and run the newer installer yourself.
+
+**Rolling back.** Keep the installer of the version you are leaving - the releases page
+keeps every tag, so `Skipparr-<version>-win-x64.exe` can always be downloaded again - and
+run it on a machine with Skipparr closed. It replaces the program tree exactly the way a
+forward install does, and the data directory is untouched by either direction, so a
+rollback needs no restore step. Copy `%LOCALAPPDATA%\Skipparr` somewhere else first if a
+service's own version was bumped under you: that is the one way a database can change
+shape, and Skipparr pins its three services unmodified so it cannot happen through an
+install.
+
+**Backup and restore.** The whole `%LOCALAPPDATA%\Skipparr` directory is the backup - it
+holds `skipparr.json` and `data\<service>\`. Copy it with Skipparr closed, so no service is
+holding a database open mid-write. Restore by closing Skipparr, copying the directory back
+over the same path, and starting the app: it reads `skipparr.json` for the wizard facts and
+each service opens the database it finds. A restore on another machine works the same way,
+provided the ports in each `config.xml` are free there; the services skip a port another
+process answers on and remember the one they took.
+
+## 13. Proof appendix
 
 Re-check table: the assertion, and how to re-prove it.
 
 | Assertion | Evidence |
 |---|---|
 | Repo URL | `git remote -v` -> `origin https://github.com/seven-lynx/skipparr.git` |
-| Version 0.1.1 | `package.json` `"version": "0.1.1"`; `git tag --list` -> `v0.1.1` |
+| Version 0.2.0 | `package.json` `"version": "0.2.0"`; `git tag --list` -> `v0.1.1` is the newest tag, so 0.2.0 is built and not yet tagged |
 | v0.1.1 published | `gh release view v0.1.1` -> installer, zip and `latest.yml` attached, published 2026-12-29 |
 | License GPL-3.0-only | `package.json` `"license": "GPL-3.0-only"` |
 | Node floor 22 | `package.json` `"engines": {"node": ">=22"}`; `node --version` -> `v24.24.0` |
@@ -546,10 +601,12 @@ Re-check table: the assertion, and how to re-prove it.
 | State file name | `STATE_FILE`, `app/lifecycle.mjs:20` `STATE_FILE = 'skipparr.json'` |
 | Log tail 200 lines | `TAIL_LINES`, `app/logs.mjs:20` `TAIL_LINES = 200` |
 | Gate timeout 15 min | `GATE_TIMEOUT_MS`, `scripts/release.mjs:548` `GATE_TIMEOUT_MS = 15 * 60 * 1000` |
-| Pin reads clean | `node scripts/upstream.mjs --check` -> `ok - 3 pins, generated 2026-12-21` (exit 0) |
+| Pin reads clean | `node scripts/upstream.mjs --check` -> `ok - 3 pins, generated 2026-12-30` (exit 0) |
 | Notices in sync | `node scripts/notices.mjs --check` -> `THIRD-PARTY-NOTICES.md is the pin's own rendering` (exit 0) |
 | Badges current | `node scripts/badges.mjs --check` -> `ok   2 badge(s) current` (exit 0) |
-| Dry-run writes nothing, no network with `--first` | `node scripts/release.mjs --dry-run --first 0.1.2` -> `would release 0.1.2 (the shell says 0.1.1)...` (exit 0) |
+| Dry-run writes nothing, no network with `--first` | `node scripts/release.mjs --dry-run --first 0.2.1` -> `would release 0.2.1 (the shell says 0.2.0)...` (exit 0) |
+| A `--first` at or below the shell version is refused | `node scripts/release.mjs --dry-run --first 0.1.2` -> `refused: version 0.1.2 is not newer than the shell's 0.2.0` (exit 1) |
+| Electron pin | `node scripts/deps.mjs --check` -> `electron  45.8.3  is the latest release (published 2026-12-30)` (exit 0) |
 | Usage exit code 2 | `node scripts/runtime.mjs` -> `usage: node scripts/runtime.mjs <exe>...` (exit 2); `node scripts/release.mjs` -> `usage: ...` (exit 2) |
 | `--help` exit 0 | `node scripts/notices.mjs --help` -> usage text (exit 0) |
 | Suite state in this sandbox | `npm test` -> 483 tests, 483 pass with normal Windows TEMP; under the agent TEMP the package-tree rename hits the documented EPERM (see note) |
