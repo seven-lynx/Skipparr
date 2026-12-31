@@ -493,6 +493,14 @@ refused run's data directory for reading.
   `Skipparr-0.1.1-win-x64.exe`, `Skipparr-0.1.1-win-x64.zip` and `latest.yml`
   (`gh release view v0.1.1`, published 2026-12-29), and `README.md` links the
   releases page for that path.
+- **The browser is a pinned Electron, and it has its own calendar**: every tab
+  is that build's Chromium, so Skipparr's own page reports the version and the
+  browser behind it, and `node scripts/deps.mjs --check` is the run that says
+  whether the pin has aged - it prints the pinned version beside Electron's
+  latest release and exits `1` when the pin is older. The pin is read from
+  `package.json` and nowhere else. A tester reporting how the tabs look should
+  quote the version from Skipparr's page, because two builds that render
+  differently are two Chromiums rather than two services.
 
 ## 11. For skill authors
 

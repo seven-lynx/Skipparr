@@ -190,3 +190,30 @@ test('package.json names the release a person can install beside the version it 
     `${shell.version} is both the version this tree builds and the one a person can install, so either the publish happened and the list is stale, or the field claims a release that was never cut`,
   );
 });
+
+/**
+ * The one number a Chromium swap moves had nowhere in the guide to land, so a tester who reported
+ * that the tabs look different had no way to say which browser they were on. The paragraph names the
+ * pin, the script that reads it and the file it is read from, and this test fails when any of the
+ * three leaves - a guide that names a check without saying where the version lives sends the reader
+ * back to the code.
+ */
+test('the guide says where a tester reads the browser behind the tabs', () => {
+  const guide = doc('docs/user-guide.md');
+
+  assert.match(
+    guide,
+    /The browser is a pinned Electron/,
+    'the guide names the browser a tab actually is',
+  );
+  assert.match(
+    guide,
+    /`node scripts\/deps\.mjs --check`/,
+    'the check that says the pin has aged is named, not described',
+  );
+  assert.match(
+    guide,
+    /The pin is read from\s+`package\.json` and nowhere else/,
+    'the reader is told which file holds the version',
+  );
+});
