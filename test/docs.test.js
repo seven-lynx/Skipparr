@@ -344,7 +344,10 @@ test('the three checks fail on the copies that were stale on 2026-12-31', () => 
  */
 test('the guide tells a person how to upgrade and how to roll back', () => {
   const guide = doc('docs/user-guide.md');
-  const section = /^## 12\. Upgrading and rolling back$\n([\s\S]*?)(?=^## )/m.exec(guide);
+  // A committed markdown file is checked out with CRLF on this machine, so the line after a heading
+  // is `\r\n` here and `\n` in an editor that saved LF. The read allows both rather than assuming
+  // the one the file happened to carry the day it was written.
+  const section = /^## 12\. Upgrading and rolling back\r?\n([\s\S]*?)(?=^## )/m.exec(guide);
 
   assert.ok(section, 'the guide has an upgrade and rollback section of its own');
   const text = section[1];

@@ -47,9 +47,9 @@ and republishes Skipparr whenever any of the three upstreams ships a release
   interfaces; no patching upstream binaries; no installing or managing
   download clients, indexers, or a media server; no multi-user hosting, remote
   access, or any bind address other than loopback; no Linux or macOS (Windows
-  x64 only); no code signing (the SignPath Foundation application was rejected
-  on 2026-12-22, so Windows installers are unsigned); no plugin system or extra
-  settings beyond the FlareSolverr toggle.
+  x64 only); no code signing (Windows installers are unsigned, and stay that way
+  until the repository has enough GitHub stars for a SignPath approval); no
+  plugin system or extra settings beyond the FlareSolverr toggle.
 - **License.** GPL-3.0-only (`package.json` `"license": "GPL-3.0-only"`). It
   redistributes three GPL-3.0 programs unmodified; each release carries each
   program's own license file plus `THIRD-PARTY-NOTICES.md` naming repository,
@@ -415,10 +415,10 @@ normal output goes to stdout.
   MSI and MSIX are not auto-updatable by it, and the portable zip cannot
   replace itself. The build config targets `nsis` and `zip` for x64 and no
   other installer format.
-- **No code signing.** The SignPath Foundation application was rejected on
-  2026-12-22, so Windows installers are unsigned; no SignPath certificate or
-  signing job is used. SmartScreen may warn on first run; choose **More info**,
-  then **Run anyway**.
+- **No code signing.** Windows installers are unsigned and no certificate or
+  signing job is used; Skipparr ships that way until the repository has enough
+  GitHub stars for a SignPath approval (owner ruling, 2026-12-31). SmartScreen
+  may warn on first run; choose **More info**, then **Run anyway**.
 - **If a certificate is ever bought, sign before `latest.yml`.** No signing
   occurs today. electron-builder would sign each executable and the NSIS
   installer during the target build, before writing the update manifest;
@@ -488,10 +488,11 @@ refused run's data directory for reading.
   six-hour check could replace a pinned binary. The pin report names each
   service's `/api` prefix, and a prerelease or an asset with no digest is
   refused before it becomes a pin.
-- No code signing: the SignPath Foundation application was rejected on
-  2026-12-22, so Windows installers are unsigned and no SignPath certificate or
-  signing job is used; the release notes say so and Windows may warn on first
-  run, with **More info** and **Run anyway** on the SmartScreen warning.
+- No code signing: Windows installers are unsigned and no certificate or signing
+  job is used, because Skipparr ships that way until the repository has enough
+  GitHub stars for a SignPath approval; the release notes say so and Windows may
+  warn on first run, with **More info** and **Run anyway** on the SmartScreen
+  warning.
 - The portable zip cannot replace its own files while running; About reports
   `cannot` rather than offering a failing button.
 - **Uninstall/cleanup**: delete `%LOCALAPPDATA%\Skipparr` (state and service

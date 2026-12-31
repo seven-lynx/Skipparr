@@ -17,9 +17,9 @@ test('the release docs name every signing and installer rule', () => {
   assert.match(DOCS, /Stay on NSIS/);
   assert.match(DOCS, /only Windows target electron-updater supports/);
   assert.match(DOCS, /No code signing/);
-  assert.match(DOCS, /SignPath Foundation application was rejected on\s+2026-12-22/);
+  assert.match(DOCS, /until the repository has enough\s+GitHub stars for a SignPath approval/);
   assert.match(DOCS, /Windows installers are unsigned/);
-  assert.match(DOCS, /no SignPath certificate or\s+signing job is used/);
+  assert.match(DOCS, /no certificate or\s+signing job is used/);
   assert.match(DOCS, /sign before `latest\.yml`/);
   assert.match(DOCS, /Set `publisherName` explicitly/);
   assert.match(DOCS, /win\.signtoolOptions\.publisherName/);
@@ -63,4 +63,28 @@ test('the plan settles the certificate instead of holding it open', () => {
   const block = /<!-- open-items -->([\s\S]*?)<!-- \/open-items -->/.exec(PLAN);
   assert.ok(block, 'the open-items block is still in the plan');
   assert.doesNotMatch(block[1], /^- (?!wontfix:).*code-signing/imu, 'and the queue holds no live certificate item');
+});
+
+/**
+ * The build is unsigned for one reason, and three pages said three things about it: the README
+ * and the guide reported a SignPath application "rejected on 2026-12-22" while the plan and the
+ * owner's ruling of 2026-12-31 name the condition that ends it - enough GitHub stars for a
+ * SignPath approval. A rejection reads as a verdict, and a reader who takes it as one has no
+ * reason to expect the build ever to be signed. So the two pages a person opens say the
+ * condition, and say the same sentence the plan does.
+ */
+test('the README and the guide give the signing condition the plan gives', () => {
+  const README = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const condition = /until the repository has enough GitHub stars for a\s+SignPath approval/;
+
+  assert.match(PLAN, condition, 'the plan names the condition');
+  assert.match(README, condition, 'the README names the same condition a reader can act on');
+  assert.match(DOCS, condition, 'the guide names it too');
+  for (const [name, text] of [
+    ['README.md', README],
+    ['docs/user-guide.md', DOCS],
+  ]) {
+    assert.doesNotMatch(text, /was rejected on 2026-12-22/, `${name} still calls the application a rejection`);
+    assert.match(text, /More info/, `${name} still tells the person at the SmartScreen warning what to click`);
+  }
 });
