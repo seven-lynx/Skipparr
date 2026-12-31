@@ -11,6 +11,7 @@ import test from 'node:test';
 
 const DOCS = readFileSync(new URL('../docs/user-guide.md', import.meta.url), 'utf8');
 const UPDATER = readFileSync(new URL('../app/updater.mjs', import.meta.url), 'utf8');
+const PLAN = readFileSync(new URL('../docs/plan.md', import.meta.url), 'utf8');
 
 test('the release docs name every signing and installer rule', () => {
   assert.match(DOCS, /Stay on NSIS/);
@@ -35,4 +36,31 @@ test('the installer path lives in the updater module and waits for every stop', 
   assert.match(UPDATER, /export async function installUpdate/);
   assert.match(UPDATER, /Promise\.allSettled/);
   assert.match(UPDATER, /updater\.quitAndInstall\(\)/);
+});
+
+/**
+ * Signing is settled, not pending: the owner ruled on 2026-12-31 that the build ships unsigned
+ * until the repository earns a SignPath approval. A plan that lists the certificate as an open
+ * question again is a decision silently un-made, so this test reads it rather than trusting prose.
+ */
+test('the plan settles the certificate instead of holding it open', () => {
+  assert.match(
+    PLAN,
+    /Settled 2026-12-31: every signing option priced was exorbitantly expensive/,
+    'the ruling carries its date and its reason',
+  );
+  assert.match(
+    PLAN,
+    /until the repository has enough GitHub stars for a SignPath approval/,
+    'and the condition that would end it',
+  );
+  assert.doesNotMatch(
+    PLAN,
+    /the register's one open question and the owner's to settle/,
+    'and the certificate is no longer the register\'s open question',
+  );
+  assert.doesNotMatch(PLAN, /\*\*Open: code signing for the first release\.\*\*/, 'nor a risk row still open');
+  const block = /<!-- open-items -->([\s\S]*?)<!-- \/open-items -->/.exec(PLAN);
+  assert.ok(block, 'the open-items block is still in the plan');
+  assert.doesNotMatch(block[1], /^- (?!wontfix:).*code-signing/imu, 'and the queue holds no live certificate item');
 });

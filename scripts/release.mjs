@@ -496,12 +496,14 @@ export function releaseNotes({ version, pin, digests = [] }) {
     'The corresponding source of each program is the commit named above it, which is the source',
     'offer these notes answer.',
     '',
-    // `docs/plan.md` keeps signing the first release open and defaults to publishing it unsigned.
-    // This paragraph is what changes when a certificate is bought, so it states what the bytes are
-    // rather than promising what they are not: Windows says it anyway, and this says it first.
+    // `docs/plan.md` settled signing on 2026-12-31: the build ships unsigned until the repository
+    // has enough GitHub stars for a SignPath approval. This paragraph is what changes if that
+    // approval ever lands, so it states what the bytes are rather than promising what they are
+    // not: Windows says it anyway, and this says it first.
     'This build is unsigned: neither the installer nor the portable zip carries a code-signing',
-    'certificate, so Windows may warn on the first run. The certificate is a purchase, and this',
-    'release was published without one.',
+    'certificate, so Windows may warn on the first run. Every signing option priced was exorbitantly',
+    'expensive, so Skipparr ships unsigned until the project earns a SignPath approval; a',
+    'certificate becomes worth buying on that day and not before.',
     '',
     'Skipparr is not affiliated with, endorsed by, or supported by the Radarr, Sonarr or Prowlarr',
     'projects.',

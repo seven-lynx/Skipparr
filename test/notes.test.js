@@ -89,6 +89,12 @@ test('the notes say the build is unsigned, so the warning on first run is predic
     'the body states what the bytes are',
   );
   assert.match(notes, /Windows may warn on the first run/, 'and what a person will see because of it');
+  assert.match(
+    notes,
+    /ships unsigned until the project earns a SignPath approval/,
+    'and the condition the ruling of 2026-12-31 attached to it',
+  );
+  assert.doesNotMatch(notes, /certificate is a purchase|the certificate is a purchase/i, 'not a purchase still pending');
 });
 
 test('a version that is not three dotted numbers is refused before a body is built', () => {
