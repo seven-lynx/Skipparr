@@ -221,13 +221,14 @@ upstream.json (authored pin)
   its own six-hour update clock.
 - **Ports**: preferred Radarr 7878, Sonarr 8989, Prowlarr 9696 and
   FlareSolverr 8191; fallback range 17000-17999
-  (`app/services/layout.mjs:167-170`). Port choice is written to `config.xml`
+  (`PREFERRED`, `app/services/layout.mjs:234`; the range it falls back to is `PORT_RANGE`,
+  line 237). Port choice is written to `config.xml`
   and remembered, so a restart reuses it; FlareSolverr has no config file, so
   its port is allocated fresh and remembered only while it runs.
 - **Supervisor**: one process per service; health is the service's own
   `/ping` (expects `{"status":"OK"}`), version and health come from
   `/api/vN/system/status` (v3 on Radarr and Sonarr, v1 on Prowlarr)
-  (`app/services/status.mjs:16`). `GET /api` is read at the startup handshake
+  (`API`, `app/services/status.mjs:16`). `GET /api` is read at the startup handshake
   to record the prefix each service actually advertises (current and
   deprecated); the selftest report names that `/api` version per row and
   warns when it differs from the prefix this build calls. FlareSolverr is the
@@ -256,7 +257,7 @@ normal output goes to stdout.
     release is a prerelease or whose Windows asset carries no digest is
     refused, and a movement across a known `/api` boundary (Sonarr 4 -> 5,
     `v3` -> `v5`) prints a warning before the pin moves. Reaches the network.
-    `UNMOVED = 3` is `scripts/upstream.mjs:228`.
+    The watcher exits with `UNMOVED`, `scripts/upstream.mjs:282`.
 - **`fetch.mjs [--dir <root>]`** - download, digest-verify, and extract the
   three pinned archives. Default root `vendor/`. Refuses on digest mismatch.
   Usage exit 2 if `--dir` has no value. Network + writes (not run in this
@@ -371,7 +372,7 @@ normal output goes to stdout.
   or not answering, and its health list in words (`app/renderer/services.js`).
   The strip itself reads:
   four LEDs for Radarr, Sonarr, Prowlarr and FlareSolverr, one version slot per
-  service, repainted every 5 s (`app/main.mjs:130` `POLL_MS = 5_000`). A
+  service, repainted every 5 s (`POLL_MS`, `app/main.mjs:131` `POLL_MS = 5_000`). A
   green LED is ok, amber is a warning, and red is an error or a service that
   did not answer (no answer counts as down); FlareSolverr's LED is dim while
   its toggle is off. Open the log drawer for a misbehaving service, use
@@ -458,7 +459,7 @@ Refusals and their meaning (`docs/hand-pin.md` "When it refuses" plus code):
 
 Evidence and logs live in: the service's own log file under its data directory
 (the window's log drawer tails it, redacted to the last 200 lines per
-`app/logs.mjs:20` `TAIL_LINES = 200`); the selftest's `--data <dir>` keeps a
+`TAIL_LINES`, `app/logs.mjs:20` `TAIL_LINES = 200`); the selftest's `--data <dir>` keeps a
 refused run's data directory for reading.
 
 ## 10. Limits, guarantees and caveats
@@ -524,17 +525,17 @@ Re-check table: the assertion, and how to re-prove it.
 | v0.1.1 published | `gh release view v0.1.1` -> installer, zip and `latest.yml` attached, published 2026-12-29 |
 | License GPL-3.0-only | `package.json` `"license": "GPL-3.0-only"` |
 | Node floor 22 | `package.json` `"engines": {"node": ">=22"}`; `node --version` -> `v24.24.0` |
-| Three services, order | `scripts/upstream.mjs:15` `SERVICES = ['radarr','sonarr','prowlarr']` |
-| Preferred ports | `app/services/layout.mjs:167` `7878/8989/9696/8191` |
-| Fallback port range | `app/services/layout.mjs:170` `17000-17999` |
-| Watcher unmoved exit 3 | `scripts/upstream.mjs:236` `UNMOVED = 3` |
-| API prefixes v3/v3/v1 | `app/services/status.mjs:16` `API = {radarr:'v3',sonarr:'v3',prowlarr:'v1'}` |
+| Three services, order | `SERVICES`, `scripts/upstream.mjs:16` `SERVICES = ['radarr','sonarr','prowlarr']` |
+| Preferred ports | `PREFERRED`, `app/services/layout.mjs:234` `7878/8989/9696/8191` |
+| Fallback port range | `PORT_RANGE`, `app/services/layout.mjs:237` `17000-17999` |
+| Watcher unmoved exit 3 | `UNMOVED`, `scripts/upstream.mjs:282` `UNMOVED = 3` |
+| API prefixes v3/v3/v1 | `API`, `app/services/status.mjs:16` `API = {radarr:'v3',sonarr:'v3',prowlarr:'v1'}` |
 | Four status slots | `app/renderer/status.js` `SERVICES = [radarr, sonarr, prowlarr, flaresolverr]` |
 | FlareSolverr pin | `app/services/flaresolverr.json` version `3.5.2`, sha256 `309abd7c...7eda7a7` |
-| Status poll 5 s | `app/main.mjs:130` `POLL_MS = 5_000` |
-| State file name | `app/lifecycle.mjs:20` `STATE_FILE = 'skipparr.json'` |
-| Log tail 200 lines | `app/logs.mjs:20` `TAIL_LINES = 200` |
-| Gate timeout 15 min | `scripts/release.mjs:442` `GATE_TIMEOUT_MS = 15*60*1000` |
+| Status poll 5 s | `POLL_MS`, `app/main.mjs:131` `POLL_MS = 5_000` |
+| State file name | `STATE_FILE`, `app/lifecycle.mjs:20` `STATE_FILE = 'skipparr.json'` |
+| Log tail 200 lines | `TAIL_LINES`, `app/logs.mjs:20` `TAIL_LINES = 200` |
+| Gate timeout 15 min | `GATE_TIMEOUT_MS`, `scripts/release.mjs:548` `GATE_TIMEOUT_MS = 15 * 60 * 1000` |
 | Pin reads clean | `node scripts/upstream.mjs --check` -> `ok - 3 pins, generated 2026-12-21` (exit 0) |
 | Notices in sync | `node scripts/notices.mjs --check` -> `THIRD-PARTY-NOTICES.md is the pin's own rendering` (exit 0) |
 | Badges current | `node scripts/badges.mjs --check` -> `ok   2 badge(s) current` (exit 0) |
