@@ -42,6 +42,31 @@ test('CHANGELOG records the published 0.0.1 release', () => {
   assert.match(text, /^## \[0\.0\.1\] - 2026-12-21$/m, 'the published release has its own dated section');
 });
 
+/**
+ * A released changelog section is a fact and `package.json` is another, and the two drift apart in
+ * one direction: a bump that was never given a section. That is the one that shipped wrong - on
+ * 2026-12-31 four released entries sat under `[Unreleased]` while the tree said 0.1.1, so a person
+ * who downloaded 0.1.1 was told about work the file already carried. So the newest dated section is
+ * the shell's version, and `Unreleased` is not a top section on a tree whose work has landed.
+ */
+test('the newest dated changelog section is the version package.json carries', () => {
+  const shell = JSON.parse(doc('package.json'));
+  const text = doc('CHANGELOG.md');
+  const newest = /^## \[([^\]]+)\] - /m.exec(text);
+
+  assert.ok(newest, 'the changelog has a dated release section');
+  assert.equal(
+    newest[1],
+    shell.version,
+    `the changelog's newest release is ${newest[1]} and package.json says ${shell.version}: ${shell.version} shipped without a section, or the section names a version this tree never had`,
+  );
+  assert.doesNotMatch(
+    text,
+    /^## \[Unreleased\]$/m,
+    'a release this tree already carries is dated; Unreleased is for work no version has taken yet',
+  );
+});
+
 test('README points at the published release and a support channel', () => {
   const readme = doc('README.md');
   const guide = doc('docs/user-guide.md');
@@ -70,24 +95,33 @@ test('the release and support links are the exact pages, not a host that merely 
   assert.doesNotMatch(lookAlike, ISSUES_URL, 'a look-alike host is not the issues page');
 });
 
-test("the guide's current version is the version package.json carries, and the release it names", () => {
+/**
+ * Two versions, and they are allowed to differ for as long as a bump is in flight: `package.json`
+ * carries the version this tree builds, and the guide carries that one *and* the tag a person can
+ * download today. Between the bump and the publish the second is the older number, so the test reads
+ * the guide's own sentence rather than assuming the two are equal - the version before 0.2.0 held
+ * them equal only because every bump had been published before anyone wrote the doc.
+ */
+test("the guide names the version this tree builds and the release a person can download", () => {
   const guide = doc('docs/user-guide.md');
   const shell = JSON.parse(doc('package.json'));
-  const version = shell.version;
+  const escape = (value) => value.replaceAll('.', '\\.');
 
   assert.match(
     guide,
-    new RegExp(`Current version\\.\\*\\* \`${version.replaceAll('.', '\\.')}\``),
-    `the guide names ${version} as the current version rather than an older one`,
+    new RegExp(`Current version\\.\\*\\* \`${escape(shell.version)}\``),
+    `the guide names ${shell.version} as the current version rather than an older one`,
   );
+  const released = /Released install path\*\*: `v(\d+\.\d+\.\d+)`/.exec(guide);
+  assert.ok(released, 'the guide names the tag a person can download');
   assert.match(
     guide,
-    new RegExp(`Released install path\\*\\*: \`v${version.replaceAll('.', '\\.')}\``),
-    'and the install path it points at is that version tag',
-  );
-  assert.match(
-    guide,
-    new RegExp(`Skipparr-${version.replaceAll('.', '\\.')}-win-x64\\.exe`),
+    new RegExp(`Skipparr-${escape(released[1])}-win-x64\\.exe`),
     'with the artefact name that release published',
+  );
+  assert.ok(
+    !/Skipparr-\d+\.\d+\.\d+-win-x64\.exe/.test(guide.replaceAll(`Skipparr-${released[1]}-win-x64`, '').replaceAll(`Skipparr-${shell.version}-win-x64`, '')) ||
+      released[1] === shell.version,
+    'a third version in an artefact name is neither the one this tree builds nor the one published',
   );
 });

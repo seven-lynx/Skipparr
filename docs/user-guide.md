@@ -55,7 +55,7 @@ and republishes Skipparr whenever any of the three upstreams ships a release
   exact source commit, and license (`README.md` "Licensing").
 - **Repository URL.** https://github.com/seven-lynx/skipparr (proved by
   `git remote -v`).
-- **Current version.** `0.1.1` in `package.json`; `v0.1.1` is tagged and
+- **Current version.** `0.2.0` in `package.json`; `v0.1.1` is the last tag
   published, with the installer, portable zip and `latest.yml` attached on
   2026-12-29, and `README.md` points at the releases page for the install path
   (`gh release view v0.1.1`).
@@ -137,11 +137,11 @@ would download 3 pinned archives:
   sonarr   Sonarr.main.4.0.20.3014.win-x64.zip
   prowlarr Prowlarr.master.3.2.1.5871.windows-core-x64.zip
 would build:
-  Skipparr-0.1.2-win-x64.exe
-  Skipparr-0.1.2-win-x64.zip
+  Skipparr-0.2.0-win-x64.exe
+  Skipparr-0.2.0-win-x64.zip
 would start, before anything is published:
   win-unpacked\Skipparr.exe --selftest
-sha256 is computed from the built bytes: no 0.1.2 artefact is in ...\build\artifacts yet
+sha256 is computed from the built bytes: no 0.2.0 artefact is in ...\build\artifacts yet
 would publish these notes:
 # Skipparr 0.1.2
 ...
