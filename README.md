@@ -15,7 +15,7 @@ The count is rendered from `docs/platforms.json` and folded from the plan's segm
 - A media root on a local or network drive, or the appetite to pick one on the first run.
 - Optionally, indexer accounts. Without them Radarr and Sonarr run and find nothing, which is a state the status bar names rather than hides.
 
-The latest tagged release publishes the NSIS installer and the portable zip, which is the install path - see the [releases page](https://github.com/seven-lynx/skipparr/releases). To build from a clone, use the commands below. The SignPath Foundation application was rejected on 2026-12-22, so Windows installers are unsigned: no SignPath certificate or signing job is used. SmartScreen may show a warning; choose **More info**, then **Run anyway**.
+The latest tagged release publishes the NSIS installer and the portable zip, which is the install path - see the [releases page](https://github.com/seven-lynx/skipparr/releases). To build from a clone, use the commands below. Windows installers are unsigned: no certificate or signing job is used, and Skipparr ships that way until the repository has enough GitHub stars for a SignPath approval (owner ruling, 2026-12-31). SmartScreen may show a warning; choose **More info**, then **Run anyway**.
 
 ## Working on it
 
