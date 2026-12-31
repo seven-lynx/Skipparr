@@ -272,7 +272,7 @@ test('an assemble whose staging rename is locked twice still produces the tree',
   const build = scratch(t, 'build');
   const target = join(build, 'Skipparr');
   let locks = 2;
-  const rename = (from, to) => {
+  const locked = (from, to) => {
     if (locks > 0) {
       locks -= 1;
       const error = new Error('EPERM: operation not permitted');
@@ -282,7 +282,7 @@ test('an assemble whose staging rename is locked twice still produces the tree',
     renameSync(from, to);
   };
 
-  const { tree } = assemble(pin(), { root: source(t), build, rename, wait: () => {} });
+  const { tree } = assemble(pin(), { root: source(t), build, rename: locked, wait: () => {} });
 
   assert.equal(tree, target);
   assert.ok(existsSync(join(tree, 'manifest.json')), 'the tree is complete, not a staging directory that never moved');
