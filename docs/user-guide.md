@@ -280,12 +280,13 @@ normal output goes to stdout.
 - **`release.mjs --publish | --dry-run [--first <version>]`** - the release
   pipeline (six stages). `--dry-run` prints what it would do and writes
   nothing; `--publish` runs the real release (download, assemble, selftest,
-  build, gate the exe, pin, bump, commit, tag, publish). `--first <version>`
-  names the version for a first release. Usage exit 2 when neither `--publish`
-  nor `--dry-run` is given, or when `--first` has no value. Without `--first`,
-  both modes read the three feeds first (network); with `--first`, the feeds
-  are not read and only the gate decides. Real `--dry-run --first 0.1.2`
-  output is in [section 3](#3-quick-start).
+  build, gate the exe, pin, bump, commit, tag, publish), and the commit carries
+  `docs/releases.json` with this run's tag as the newest and latest line.
+  `--first <version>` names the version for a first release. Usage exit 2 when
+  neither `--publish` nor `--dry-run` is given, or when `--first` has no value.
+  Without `--first`, both modes read the three feeds first (network); with
+  `--first`, the feeds are not read and only the gate decides. Real
+  `--dry-run --first 0.1.2` output is in [section 3](#3-quick-start).
 - **`notices.mjs [--check]`** - write `THIRD-PARTY-NOTICES.md` from the pin
   (default, says `wrote` or `unchanged`, exit 0), or `--check` (exit 0
   current, 1 missing/drifted, 2 pin unreadable). `--help`/`-h` prints usage
@@ -468,7 +469,8 @@ refused run's data directory for reading.
   manifest; the same pin produces the same bytes.
 - **Side effects**: `fetch.mjs` writes `vendor/`; `package.mjs` writes
   `build/`; `notices.mjs` rewrites `THIRD-PARTY-NOTICES.md`;
-  `release.mjs --publish` commits, pushes, tags, and publishes a GitHub
+  `release.mjs --publish` rewrites `docs/releases.json` with the tag it created,
+  then commits, pushes, tags, and publishes a GitHub
   release (and is the only publisher - the builder is told `--publish never`).
 - **Limits**: loopback only (127.0.0.1), Windows x64 only, three bundled
   services fixed in order radarr/sonarr/prowlarr plus optional FlareSolverr

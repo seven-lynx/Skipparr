@@ -11,6 +11,9 @@ import { NOTICES, UNPACKED, artifactsFor, assemble, buildArtifacts, electronBuil
 import { report, runSelftest } from './selftest.mjs';
 import { PinError, SERVICES, feedClient, readPin, validatePin, watchFeeds } from './upstream.mjs';
 
+/** The repository's record of every published release, newest first, which the suite reads back. */
+const RELEASES = 'docs/releases.json';
+
 /**
  * The release pipeline's one order, and the refusals that keep a tag honest.
  *
@@ -164,6 +167,48 @@ export function digestFile(file) {
  * rather than publishing a heading with nothing under it, so an unattended release still lands a
  * page that reads as written.
  */
+/**
+ * The release list a publish writes: this run's tag at the top, marked latest, and the entry that
+ * held that mark cleared.
+ *
+ * `docs/releases.json` is the one number a downloader reads, and `test/docs.test.js` reads it back to
+ * hold the shell's version within one release of it. A list maintained by hand is the defect that
+ * file exists to catch - four landed fixes sat behind a version nobody could download because the
+ * second number lived in a person's memory - so the run that makes the tag real is the run that
+ * records it. A tag the list already carries is refused rather than duplicated, and the day is the
+ * clock this run was handed, the same day the changelog heading gets.
+ */
+export function releasedList(text, { version, day }) {
+  if (typeof version !== 'string' || !VERSION.test(version)) {
+    throw new ReleaseError('version', `is not three dotted numbers (${version})`);
+  }
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    throw new ReleaseError('day', `is not a date (${day})`);
+  }
+
+  let recorded;
+  try {
+    recorded = JSON.parse(String(text ?? ''));
+  } catch (error) {
+    throw new ReleaseError('releases.json', `is not JSON (${error.message})`);
+  }
+  if (!Array.isArray(recorded?.releases)) {
+    throw new ReleaseError('releases.json', 'has no releases array, so this run would drop the releases it carries');
+  }
+
+  const tag = `v${version}`;
+  if (recorded.releases.some((entry) => entry?.tag === tag)) {
+    throw new ReleaseError('releases.json', `already carries ${tag}, so a publish would record it twice`);
+  }
+
+  const releases = [
+    { tag, published: day, latest: true },
+    ...recorded.releases.map((entry) => ({ ...entry, latest: false })),
+  ];
+
+  return `${JSON.stringify({ ...recorded, releases }, null, 2)}\n`;
+}
+
 export function movedChangelog(text, { version, day }) {
   if (typeof version !== 'string' || !VERSION.test(version)) {
     throw new ReleaseError('version', `is not three dotted numbers (${version})`);
@@ -241,10 +286,12 @@ export async function runRelease({
   const shellFile = join(root, 'package.json');
   const changelogFile = join(root, 'CHANGELOG.md');
   const noticesFile = join(root, NOTICES);
+  const releasesFile = join(root, RELEASES);
   const pinBefore = readFileSync(pinFile);
   const shellBefore = readFileSync(shellFile);
   const changelogBefore = existsSync(changelogFile) ? readFileSync(changelogFile) : null;
   const noticesBefore = existsSync(noticesFile) ? readFileSync(noticesFile) : null;
+  const releasesBefore = existsSync(releasesFile) ? readFileSync(releasesFile) : null;
 
   const shell = JSON.parse(shellBefore.toString('utf8'));
   const released = version === null ? bumpVersion(shell.version) : namedVersion(version, { shell: shell.version });
@@ -332,6 +379,16 @@ export async function runRelease({
         'utf8',
       );
     }
+    // The list the suite reads back. It is written here, beside the changelog, because both are
+    // claims about the same tag: a heading nobody can download and a download with no heading are
+    // the two halves of the defect this file was added to catch.
+    if (releasesBefore !== null) {
+      writeFileSync(
+        releasesFile,
+        releasedList(releasesBefore.toString('utf8'), { version: released, day: dayOf(clock()) }),
+        'utf8',
+      );
+    }
     log(`pinned ${named}, generated ${nextPin.generated}`);
   } catch (error) {
     writeFileSync(shellFile, shellBefore);
@@ -339,13 +396,21 @@ export async function runRelease({
     if (changelogBefore !== null) writeFileSync(changelogFile, changelogBefore);
     if (noticesBefore === null) rmSync(noticesFile, { force: true });
     else writeFileSync(noticesFile, noticesBefore);
+    if (releasesBefore === null) rmSync(releasesFile, { force: true });
+    else writeFileSync(releasesFile, releasesBefore);
     throw error instanceof ReleaseError ? error : new ReleaseError(stage, `stopped (${error.message})`);
   } finally {
     rmSync(data, { recursive: true, force: true });
   }
 
   const sha = await commit({
-    files: ['upstream.json', 'package.json', NOTICES, ...(changelogBefore === null ? [] : ['CHANGELOG.md'])],
+    files: [
+      'upstream.json',
+      'package.json',
+      NOTICES,
+      ...(changelogBefore === null ? [] : ['CHANGELOG.md']),
+      ...(releasesBefore === null ? [] : [RELEASES]),
+    ],
     message: `chore(release): pin ${named} and bump to ${released}`,
   });
   log(`committed ${sha}`);
