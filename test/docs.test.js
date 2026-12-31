@@ -165,3 +165,28 @@ test('the shell version is at most one release past the newest recorded one', ()
     `the tree says ${shell.version} and the newest recorded release is v${newest.join('.')}: ${shell.version} is more than one release past it, so a publish was skipped and the fixes behind it reach nobody`,
   );
 });
+
+/**
+ * The file that names the version is opened by people who are not reading the guide, so it says which
+ * number a person can install beside the number this tree builds. Two versions in one file is the
+ * pair that drifted on 2026-12-31: `package.json` said 0.2.0 and a downloader could have 0.1.1, and
+ * nothing in the file said so. The field is held to the list the release run writes, so the three
+ * places a version lives - the shell, its changelog and the release list - cannot disagree quietly.
+ */
+test('package.json names the release a person can install beside the version it builds', () => {
+  const shell = JSON.parse(doc('package.json'));
+  const recorded = JSON.parse(doc('docs/releases.json'));
+  const latest = recorded.releases.find((entry) => entry.latest);
+
+  assert.ok(latest, 'the release list names its latest entry');
+  assert.equal(
+    shell.released,
+    latest.tag.replace(/^v/, ''),
+    `package.json says ${shell.released} is released and the release list's latest is ${latest.tag}: a download and the file that names it disagree`,
+  );
+  assert.notEqual(
+    shell.released,
+    shell.version,
+    `${shell.version} is both the version this tree builds and the one a person can install, so either the publish happened and the list is stale, or the field claims a release that was never cut`,
+  );
+});

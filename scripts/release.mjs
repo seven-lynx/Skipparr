@@ -388,6 +388,10 @@ export async function runRelease({
         releasedList(releasesBefore.toString('utf8'), { version: released, day: dayOf(clock()) }),
         'utf8',
       );
+      // And the shell names it, so the file that carries the version also says which version a
+      // person can install. Written from the version this run releases rather than re-read from the
+      // list, because the list was just written from that same number.
+      writeFileSync(shellFile, `${JSON.stringify({ ...shell, version: released, released }, null, 2)}\n`, 'utf8');
     }
     log(`pinned ${named}, generated ${nextPin.generated}`);
   } catch (error) {

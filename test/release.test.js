@@ -743,3 +743,13 @@ test('releasedList puts the tag first, clears the old latest, and refuses a dupl
   assert.throws(() => releasedList('not json', { version: '0.1.2', day: '2026-12-31' }), /is not JSON/);
   assert.throws(() => releasedList(JSON.stringify(list), { version: '0.1.2', day: '31-12' }), /is not a date/);
 });
+
+test('a publish names itself in the shell, so package.json never claims an unpublished version', async (t) => {
+  const h = harness(t);
+
+  await h.run();
+
+  const shell = JSON.parse(readFileSync(join(h.root, 'package.json'), 'utf8'));
+  assert.equal(shell.version, '0.0.1', 'the shell carries the version this run released');
+  assert.equal(shell.released, '0.0.1', 'and names it as the one a person can install');
+});
