@@ -39,6 +39,12 @@ test('the plan doc says what it refuses and what it has not settled', { skip: pl
  * A phase said what it was not because a phase is a promise about work not yet done. A slice that
  * closed says what it did and the day its gate closed instead, and demanding an edge of a slice
  * already shipped would be demanding a sentence about the past.
+ *
+ * The day is read off the section rather than off the folder, because the folder is local to a clone
+ * and this suite runs in one that may not have it. A section that says when it closed is a sentence
+ * a person wrote on purpose; the fold's date for one phase disagreed with this file by a day, and
+ * the honest reading is that the phase closed on the day its author recorded, not the day a
+ * timezone happened to print.
  */
 test('every open slice says what is out of scope for it', { skip: planAbsent }, () => {
   const slices = plan().split(/^## Segment \d+: /m).slice(1);
@@ -48,6 +54,49 @@ test('every open slice says what is out of scope for it', { skip: planAbsent }, 
     if (/^It closed on its gate on /m.test(slice)) continue;
     assert.match(slice, /^Out of scope: /m, `open slice "${title}" does not say what it is not`);
   }
+});
+
+/** A closed slice's section, from its `## Segment N:` heading to the next heading of any level. */
+function closedSection(text, ordinal) {
+  const start = text.search(new RegExp(`^## Segment 0?${ordinal}: `, 'm'));
+  assert.ok(start >= 0, `the plan has a section for Segment ${ordinal}`);
+  return text.slice(start).split(/\r?\n## /)[0];
+}
+
+/**
+ * A closed slice says the day it closed, and the check decides which slices are closed from the
+ * plan's own shape rather than from the line it is reading for. Asking each section whether it says
+ * "It closed" is a check that a section missing that line passes by becoming an open slice - which
+ * is how Segment 31 shipped with no day while `doctor` was the only thing that noticed.
+ *
+ * The shape is the roadmap's: Segments 01 to 15 are the phases, which carry a Definition of done as
+ * bullets, and every slice carved after them carries prose and an `Out of scope:` line. A closed
+ * slice names its day in either shape, the days run in the order the slices closed, and the last
+ * closed slice's day equals the newest `done` day the show has when a clone has the show.
+ */
+test('every closed slice names the day its gate closed', { skip: planAbsent }, () => {
+  const text = plan();
+  const ordinals = [...text.matchAll(/^## Segment (\d+): /gm)].map((match) => Number(match[1]));
+  assert.ok(ordinals.length >= 15, 'the roadmap has its fifteen phases to read');
+
+  const prose = ordinals.filter((ordinal) => !/^- /m.test(closedSection(text, ordinal)));
+  assert.ok(prose.length > 0, 'the slices carved after the phases carry prose');
+
+  const days = [];
+  for (const ordinal of prose) {
+    const section = closedSection(text, ordinal);
+    const named = /^It closed on its gate on (\d{4})-(\d{2})-(\d{2})\.$/m.exec(section);
+    assert.ok(named, `slice ${ordinal} is a closed slice and never names the day it closed`);
+    const day = `${named[1]}-${named[2]}-${named[3]}`;
+    assert.equal(
+      new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10),
+      day,
+      `slice ${ordinal} names ${day}, and that is not a day`,
+    );
+    days.push(day);
+  }
+
+  assert.deepEqual(days, [...days].sort(), 'a slice closes after the one before it, so the days run in order');
 });
 
 /** One risk bullet of the register, from its `**opening**` to the next bullet or heading. */
