@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const PLAN_URL = new URL('../docs/plan.md', import.meta.url);
 const planAbsent = existsSync(PLAN_URL)
   ? false
   : 'docs/plan.md is local-only and is not present in this checkout';
+
+const SEGMENTS_URL = new URL('../.rundown/segments/', import.meta.url);
+/** `.rundown/` is local to the clone, so a checkout without the show has no folders to roster. */
+const showAbsent = existsSync(SEGMENTS_URL)
+  ? false
+  : '.rundown/ is local-only and is not present in this checkout';
 
 /** The plan, read fresh per test: a cached copy would hide an edit made mid-run. */
 function plan() {
@@ -15,7 +21,7 @@ function plan() {
 test('the plan doc is in the repository', { skip: planAbsent }, () => {
   const text = plan();
   assert.match(text, /^# \S/m, "the plan doc opens with a title");
-  assert.ok(text.split(/\r?\n/).some((line) => /^### /.test(line)), "the plan doc names phases");
+  assert.ok(text.split(/\r?\n/).some((line) => /^## Segment \d+: /.test(line)), "the plan doc names slices");
 });
 
 test('the plan doc says what it refuses and what it has not settled', { skip: planAbsent }, () => {
@@ -25,12 +31,22 @@ test('the plan doc says what it refuses and what it has not settled', { skip: pl
   assert.match(text, /^- \*\*Open: /m, "a question still open is labeled Open:");
 });
 
-test('every phase says what is out of scope for it', { skip: planAbsent }, () => {
-  const phases = plan().split(/^### /m).slice(1);
-  assert.ok(phases.length > 0, "the plan has phases to read");
-  for (const phase of phases) {
-    const title = phase.split(/\r?\n/, 1)[0];
-    assert.match(phase, /^Out of scope: /m, `phase "${title}" does not say what it is not`);
+/**
+ * A slice's section is a `##` one, and the roadmap's phases were `###` ones until 2026-12-31, when
+ * the doctor's `sections` row asked every folder for a `## Segment N:` heading. The fifteen phases
+ * are Segments 01 to 15 now, so the shape read here is the shape the roster is written in.
+ *
+ * A phase said what it was not because a phase is a promise about work not yet done. A slice that
+ * closed says what it did and the day its gate closed instead, and demanding an edge of a slice
+ * already shipped would be demanding a sentence about the past.
+ */
+test('every open slice says what is out of scope for it', { skip: planAbsent }, () => {
+  const slices = plan().split(/^## Segment \d+: /m).slice(1);
+  assert.ok(slices.length > 0, 'the plan has slices to read');
+  for (const slice of slices) {
+    const title = slice.split(/\r?\n/, 1)[0];
+    if (/^It closed on its gate on /m.test(slice)) continue;
+    assert.match(slice, /^Out of scope: /m, `open slice "${title}" does not say what it is not`);
   }
 });
 
@@ -51,19 +67,19 @@ test('the Electron row lands in a phase this document has', { skip: planAbsent }
   assert.ok(named, 'the row names the phase its rule lands in, or nothing owns the cadence');
   assert.match(
     text,
-    new RegExp(`^### Phase ${named[1]}: `, 'm'),
-    `Phase ${named[1]} is a phase of this plan, not a landing that was never written`,
+    new RegExp(`^## Segment 0?${named[1]}: `, 'm'),
+    `Phase ${named[1]} is a slice of this plan, not a landing that was never written`,
   );
 });
 
 test('the roadmap numbers its phases without a gap', { skip: planAbsent }, () => {
-  const numbers = [...plan().matchAll(/^### Phase (\d+): /gm)].map((match) => Number(match[1]));
+  const numbers = [...plan().matchAll(/^## Segment (\d+): /gm)].map((match) => Number(match[1]));
 
-  assert.ok(numbers.length > 0, 'the roadmap has phases to number');
+  assert.ok(numbers.length > 0, 'the roadmap has slices to number');
   assert.deepEqual(
     numbers,
     numbers.map((_, index) => index + 1),
-    'a phase number skipped is a slice nobody wrote, and the reader who looks for it finds nothing',
+    'a slice number skipped is a slice nobody wrote, and the reader who looks for it finds nothing',
   );
 });
 
@@ -76,4 +92,27 @@ test('the renderer list promises no pane the non-goals refuse', { skip: planAbse
     /\bsettings\b/i,
     'a settings screen of our own is a non-goal, so the list above cannot advertise one',
   );
+});
+
+/**
+ * The plan doc is the one part of a plan a clone keeps: `.rundown/` is local. So a folder with no
+ * section is a slice the next session cannot resume, and the doctor's `sections` row is the same
+ * reading from the other side. The check is the heading's own grammar, `## Segment <number>`, and
+ * the number is every leading digit the folder declares rather than its first two.
+ */
+test('every segment folder has its section in the plan doc', { skip: planAbsent || showAbsent }, () => {
+  const headings = plan().split(/\r?\n/);
+  const folders = readdirSync(SEGMENTS_URL, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+
+  assert.ok(folders.length > 0, 'the show has folders to roster');
+  for (const folder of folders) {
+    // The heading may pad the number and the folder always does, so both readings are the same one.
+    const ordinal = /^0*(\d+)/.exec(folder)?.[1] ?? '';
+    assert.ok(
+      headings.some((line) => new RegExp(`^##\\s+Segment\\s+0?${ordinal}\\b`).test(line)),
+      `no "## Segment ${ordinal}" in the plan doc for .rundown/segments/${folder}`,
+    );
+  }
 });
