@@ -59,9 +59,10 @@ literal, and a scanner reads that as the pattern it forbids. After #56 merged (`
 52865990294, success) the command printed **11**: 15 closed, and **16** (`js/double-escaping`) and
 **17** (`js/incomplete-sanitization`) opened on the replacement that replaced it. Three files on one
 test is the answer: a guard has no business composing escaped text by hand, and
-`25-codeql-guard-escapes` builds the escaped spelling by splitting instead. The count after it
-merges is the number this page is waiting for, and it is the next analysis of `main` that says so,
-not this sentence.
+`25-codeql-guard-escapes` builds the escaped spelling by splitting instead. After #57 merged
+(`08814e1`, run 52866501635, success) the command printed **9**, and what is left is the nine rows
+below and nothing else: eight `js/file-system-race` findings and the loopback status read. They wait
+for the owner's dismissal decision, not for a fix.
 
 ## The eight that are check-then-use in a script the person runs
 
@@ -97,6 +98,6 @@ reading and was not among the thirteen. It belongs with the pin writer, not with
 
 ## The test that holds this page
 
-`test/codeql.test.js` reads the tables above: thirteen rows, each with a rule, a `path:line` and a
+`test/codeql.test.js` reads the tables above: sixteen rows, each with a rule, a `path:line` and a
 verdict, and a `dismiss` row carries one of the three code-scanning reason codes. A row that loses
-its verdict, or a fourteenth alert that is not written down, fails the suite.
+its verdict, or an alert that is not written down, fails the suite.
