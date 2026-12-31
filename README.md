@@ -38,6 +38,10 @@ Moving one app to a version the watcher has not reached - or proving a pin by ha
 
 The user guide is `docs/user-guide.md`: install, first run, the command reference, troubleshooting and the proof appendix. The privacy policy is `docs/PRIVACY.md`.
 
+## Troubleshooting
+
+Something not working? [The troubleshooting section of the user guide](docs/user-guide.md#9-errors-and-troubleshooting) lists the refusals Skipparr, the installer and the bundled services print, what each one means and what to do about it. If your problem is not there, the guide's [upgrading, rolling back and backup section](docs/user-guide.md#12-upgrading-and-rolling-back) says what an install replaces and what it leaves alone.
+
 ## Support
 
 Questions, bug reports and feature requests: open an issue at

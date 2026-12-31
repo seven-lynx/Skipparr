@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 /**
@@ -367,4 +367,50 @@ test("the upgrade section's heading is the one the table of contents links", () 
   assert.match(guide, /^- \[13\. Proof appendix\]\(#13-proof-appendix\)$/m, 'the appendix moved with it');
   assert.doesNotMatch(guide, /^## 12\. Proof appendix$/m, 'no section keeps the old number');
   assert.match(guide, /^## 13\. Proof appendix$/m, 'the appendix carries its new number');
+});
+
+/**
+ * A person with a problem follows a link, not a sentence that mentions a page. The README points at
+ * the guide's troubleshooting section, and a relative link is two claims: the file is there, and
+ * the anchor is a heading in it. GitHub lowercases a heading, drops its punctuation and joins the
+ * words with dashes, so both halves are read here - a renamed section leaves a pointer that looks
+ * like an answer and lands at the top of the page.
+ */
+function anchors(text) {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => /^#{1,6} /.test(line))
+    .map((line) =>
+      line
+        .replace(/^#{1,6} /, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9 -]/g, '')
+        .trim()
+        .replace(/ +/g, '-'),
+    );
+}
+
+test("the README sends a stuck person to the guide's troubleshooting section", () => {
+  const readme = doc('README.md');
+  const guide = doc('docs/user-guide.md');
+  const links = [...readme.matchAll(/\]\(([^)#\s]+)(?:#([^)\s]+))?\)/g)];
+  const relative = links.filter((match) => !/^[a-z]+:/i.test(match[1]));
+
+  assert.ok(relative.length > 0, 'the README links at least one file in this tree');
+  for (const [, file, anchor] of relative) {
+    assert.ok(existsSync(new URL(`../${file}`, import.meta.url)), `README.md links ${file}, which is not in this tree`);
+    if (anchor === undefined) continue;
+    assert.ok(
+      anchors(doc(file)).includes(anchor),
+      `README.md links ${file}#${anchor}, and ${file} has no heading that anchors there`,
+    );
+  }
+
+  assert.match(readme, /^## Troubleshooting$/m, 'the README has a troubleshooting section a reader can find');
+  assert.match(
+    readme,
+    /\]\(docs\/user-guide\.md#9-errors-and-troubleshooting\)/,
+    "and it links the guide's section by anchor rather than by name",
+  );
+  assert.ok(anchors(guide).includes('9-errors-and-troubleshooting'), 'the anchor exists in the guide');
 });
