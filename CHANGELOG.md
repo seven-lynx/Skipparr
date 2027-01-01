@@ -2,7 +2,7 @@
 
 Notable changes to Skipparr, newest first.
 
-## [0.2.0] - 2026-12-31
+## [0.2.1] - 2026-12-31
 
 ### Added
 

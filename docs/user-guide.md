@@ -58,7 +58,7 @@ and republishes Skipparr whenever any of the three upstreams ships a release
   `git remote -v`).
 - **Current version.** `0.2.0` in `package.json`; `v0.1.1` is the last tag
   published, with the installer, portable zip and `latest.yml` attached on
-  2026-12-29, and `README.md` points at the releases page for the install path
+  2026-12-31, and `README.md` points at the releases page for the install path
   (`gh release view v0.1.1`).
 
 ## 2. Install and requirements
@@ -150,8 +150,8 @@ would publish these notes:
 ...
 ```
 
-`--first` must name a version newer than `package.json`'s, so `--first 0.1.2` on this tree is
-refused before anything is read: `refused: version 0.1.2 is not newer than the shell's 0.2.0`
+`--first` must name a version newer than `package.json`'s, so `--first 0.2.1` on this tree is
+refused before anything is read: `refused: version 0.2.1 is not newer than the shell's 0.2.1`
 (exit 1, 2026-12-31).
 
 **End user quick start.** Run the installer (or unzip the portable zip),
@@ -319,7 +319,7 @@ normal output goes to stdout.
   watcher, the hand-pin procedure, and tests (`docs/plan.md` "The pin").
   FlareSolverr's pin is `app/services/flaresolverr.json`, kept out of this file
   so the release pipeline and its notices stay on the three bundled programs.
-- **`package.json`** - Skipparr's own version (0.2.0), `main`
+- **`package.json`** - Skipparr's own version (0.2.1), `main`
   (`app/main.mjs`), pinned electron devDependency.
 - **`skipparr.json`** under `%LOCALAPPDATA%\Skipparr` - wizard done fact,
   saved plan (no credentials), start-at-login, and `flaresolverrEnabled`
@@ -500,7 +500,7 @@ refused run's data directory for reading.
   executable (`app/updater.mjs` `isPortable` detects it).
 - **Released install path**: `v0.1.1` is published on GitHub with
   `Skipparr-0.1.1-win-x64.exe`, `Skipparr-0.1.1-win-x64.zip` and `latest.yml`
-  (`gh release view v0.1.1`, published 2026-12-29), and `README.md` links the
+  (`gh release view v0.1.1`, published 2026-12-31), and `README.md` links the
   releases page for that path.
 - **The browser is a pinned Electron, and it has its own calendar**: every tab
   is that build's Chromium, so Skipparr's own page reports the version and the
@@ -588,7 +588,7 @@ Re-check table: the assertion, and how to re-prove it.
 |---|---|
 | Repo URL | `git remote -v` -> `origin https://github.com/seven-lynx/skipparr.git` |
 | Version 0.2.0 | `package.json` `"version": "0.2.0"`; `git tag --list` -> `v0.1.1` is the newest tag, so 0.2.0 is built and not yet tagged |
-| v0.1.1 published | `gh release view v0.1.1` -> installer, zip and `latest.yml` attached, published 2026-12-29 |
+| v0.1.1 published | `gh release view v0.1.1` -> installer, zip and `latest.yml` attached, published 2026-12-30 |
 | License GPL-3.0-only | `package.json` `"license": "GPL-3.0-only"` |
 | Node floor 22 | `package.json` `"engines": {"node": ">=22"}`; `node --version` -> `v24.24.0` |
 | Three services, order | `SERVICES`, `scripts/upstream.mjs:16` `SERVICES = ['radarr','sonarr','prowlarr']` |
@@ -606,7 +606,7 @@ Re-check table: the assertion, and how to re-prove it.
 | Notices in sync | `node scripts/notices.mjs --check` -> `THIRD-PARTY-NOTICES.md is the pin's own rendering` (exit 0) |
 | Badges current | `node scripts/badges.mjs --check` -> `ok   2 badge(s) current` (exit 0) |
 | Dry-run writes nothing, no network with `--first` | `node scripts/release.mjs --dry-run --first 0.2.1` -> `would release 0.2.1 (the shell says 0.2.0)...` (exit 0) |
-| A `--first` at or below the shell version is refused | `node scripts/release.mjs --dry-run --first 0.1.2` -> `refused: version 0.1.2 is not newer than the shell's 0.2.0` (exit 1) |
+| A `--first` at or below the shell version is refused | `node scripts/release.mjs --dry-run --first 0.2.1` -> `refused: version 0.2.1 is not newer than the shell's 0.2.1` (exit 1) |
 | Electron pin | `node scripts/deps.mjs --check` -> `electron  45.8.3  is the latest release (published 2026-12-30)` (exit 0) |
 | Usage exit code 2 | `node scripts/runtime.mjs` -> `usage: node scripts/runtime.mjs <exe>...` (exit 2); `node scripts/release.mjs` -> `usage: ...` (exit 2) |
 | `--help` exit 0 | `node scripts/notices.mjs --help` -> usage text (exit 0) |

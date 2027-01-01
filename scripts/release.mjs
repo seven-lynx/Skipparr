@@ -220,6 +220,13 @@ export function movedChangelog(text, { version, day }) {
   const lines = String(text ?? '').split(/\r?\n/);
   const at = lines.findIndex((line) => line.trim() === '## [Unreleased]');
   if (at === -1) {
+    // A release that landed under its own heading is not an empty block to move: there is nothing
+    // between an `[Unreleased]` and the next section to carry, because the section a person wrote is
+    // already dated. The heading is checked instead, so a run that would cut a tag no page names is
+    // still a refusal rather than a quiet publish.
+    const dated = new RegExp(`^## \\[${version.replaceAll('.', '\\.')}\\] - ${day}$`, 'm');
+    if (dated.test(text)) return text;
+
     throw new ReleaseError('CHANGELOG.md', 'has no ## [Unreleased] heading, so there is nothing to move under the release');
   }
 

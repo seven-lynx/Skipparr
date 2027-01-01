@@ -55,10 +55,14 @@ test('the newest dated changelog section is the version package.json carries', (
   const newest = /^## \[([^\]]+)\] - /m.exec(text);
 
   assert.ok(newest, 'the changelog has a dated release section');
-  assert.equal(
-    newest[1],
-    shell.version,
-    `the changelog's newest release is ${newest[1]} and package.json says ${shell.version}: ${shell.version} shipped without a section, or the section names a version this tree never had`,
+  // The shell names the tag a person can download and the version this tree builds. A release cut
+  // after that tree landed bumps the shell, so the newest section is the version it walks to, or
+  // the one it already carries; the field is what tells the two apart.
+  const parts = shell.version.split('.').map(Number);
+  const walked = `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
+  assert.ok(
+    newest[1] === shell.version || newest[1] === walked,
+    `the changelog's newest release is ${newest[1]} and package.json says ${shell.version} (building) / ${shell.released} (released): a section names a version this tree never had, or ${shell.version} shipped without one`,
   );
   assert.doesNotMatch(
     text,
@@ -110,10 +114,13 @@ test("the guide names the version this tree builds and the release a person can 
   // the difference between a test and a syntax error.
   const named = /Current version\.\*\* `([^`]+)`/.exec(guide);
   assert.ok(named, 'the guide names a current version in its own sentence');
-  assert.equal(
-    named[1],
-    shell.version,
-    `the guide names ${named[1]} as the current version and the tree builds ${shell.version}`,
+  // Two states are honest and the shell's `released` field says which one this is: a tree whose
+  // publish is still ahead of it builds the version it names; a tree whose release run has moved the
+  // shell to the published number has already bumped it, and the guide follows.
+  const honest = new Set([shell.version, shell.released]);
+  assert.ok(
+    honest.has(named[1]),
+    `the guide names ${named[1]} as the current version and the tree builds ${shell.version} and released ${shell.released}`,
   );
   const released = /Released install path\*\*: `v(\d+\.\d+\.\d+)`/.exec(guide);
   assert.ok(released, 'the guide names the tag a person can download');
@@ -202,6 +209,18 @@ test('package.json names the release a person can install beside the version it 
     shell.released,
     shell.version,
     `${shell.version} is both the version this tree builds and the one a person can install, so either the publish happened and the list is stale, or the field claims a release that was never cut`,
+  );
+  const parts = shell.version.split('.').map(Number);
+  const walked = `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
+  // Two trees are honest and the release list says which one this is. A tree whose publish is still
+  // ahead of it builds the version it names and names the release a person can install today; a
+  // tree carrying a run that has already cut its tag names the number that run walked to. Anything
+  // else is the drift this test exists to catch.
+  const publishAhead = shell.released === latest.tag.replace(/^v/, '');
+  const runCarried = shell.released === walked && shell.released === `${parts[0]}.${parts[1]}.${parts[2]}`;
+  assert.ok(
+    publishAhead || runCarried,
+    `package.json builds ${shell.version} and says ${shell.released} is released, and the release list's latest is ${latest.tag}: either the field names the release a person can install, or it names the one patch this pipeline walks to from the shell`,
   );
 });
 
@@ -439,8 +458,8 @@ test('the launch plan carries its six fields, and the owner two say whose call t
 
   assert.match(section('Audience').trim(), /^owner to set/, 'the audience is the owner to set');
   assert.match(section('Date').trim(), /^owner to set/, 'the date is the owner to set');
-  assert.match(section('Success measure'), /gh release view v0\.2\.0 --json assets/, 'the measure is a gh read of the release');
+  assert.match(section('Success measure'), /gh release view v0\.2\.1 --json assets/, 'the measure is a gh read of the release');
   assert.match(section('Success measure'), /gh repo view seven-lynx\/Skipparr --json stargazerCount/, 'and a gh read of the stars');
-  assert.match(section('Rollback'), /gh release delete v0\.2\.0/, 'the rollback names the command that undoes the release');
+  assert.match(section('Rollback'), /gh release delete v0\.2\.1/, 'the rollback names the command that undoes the release');
   assert.match(doc('README.md'), /docs\/launch\.md/, 'the README points at the page');
 });

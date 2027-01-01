@@ -632,6 +632,23 @@ test('an empty Unreleased block names that, rather than publishing a heading wit
   assert.match(moved, /## \[0\.1\.2\] - 2026-12-30\n\n- No notable changes in this release\./);
 });
 
+/**
+ * A tree can carry its release under a heading a person already wrote - the version the pipeline
+ * walks to is dated before the run, so there is no `[Unreleased]` block to move. That is a heading
+ * that already says what the tag will say, and re-stamping it is a refusal about nothing; a heading
+ * for any other version is still the refusal the original throw exists to make.
+ */
+test('a block already dated the version being released is carried, and any other version is refused', () => {
+  const dated = '# Changelog\n\n## [0.2.1] - 2026-12-31\n\n### Fixed\n\n- a thing.\n';
+
+  assert.equal(movedChangelog(dated, { version: '0.2.1', day: '2026-12-31' }), dated, 'the page is already the one the tag names');
+  assert.throws(
+    () => movedChangelog(dated, { version: '0.2.2', day: '2026-12-31' }),
+    /has no ## \[Unreleased\] heading/,
+    'a heading for another version is still a changelog with nothing to move',
+  );
+});
+
 test('the release commit carries the changelog heading, and the notes carry what the build produced', async (t) => {
   const h = harness(t, { digest: () => 'a'.repeat(64) });
   writeFileSync(
