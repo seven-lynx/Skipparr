@@ -601,7 +601,7 @@ Re-check table: the assertion, and how to re-prove it.
 | Status poll 5 s | `POLL_MS`, `app/main.mjs:131` `POLL_MS = 5_000` |
 | State file name | `STATE_FILE`, `app/lifecycle.mjs:20` `STATE_FILE = 'skipparr.json'` |
 | Log tail 200 lines | `TAIL_LINES`, `app/logs.mjs:20` `TAIL_LINES = 200` |
-| Gate timeout 15 min | `GATE_TIMEOUT_MS`, `scripts/release.mjs:548` `GATE_TIMEOUT_MS = 15 * 60 * 1000` |
+| Gate timeout 15 min | `GATE_TIMEOUT_MS`, `scripts/release.mjs:629` `GATE_TIMEOUT_MS = 15 * 60 * 1000` |
 | Pin reads clean | `node scripts/upstream.mjs --check` -> `ok - 3 pins, generated 2027-01-01` (exit 0) |
 | Notices in sync | `node scripts/notices.mjs --check` -> `THIRD-PARTY-NOTICES.md is the pin's own rendering` (exit 0) |
 | Badges current | `node scripts/badges.mjs --check` -> `ok   2 badge(s) current` (exit 0) |
