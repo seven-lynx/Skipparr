@@ -532,3 +532,41 @@ test('the launch plan carries its six fields, and the owner two say whose call t
   );
   assert.match(doc('README.md'), /docs\/launch\.md/, 'the README points at the page');
 });
+
+/**
+ * The check above proves the page; this proves the check. Each case is a page that could have been
+ * shipped - the one standing after a cut, the one whose rollback kept an older tag, the one that
+ * lost a field - written into a copy of the shipped page in memory, and the same reading that
+ * passed the page has to refuse it by naming the tag or the field. A comparison against a list
+ * that moves is worth nothing until it is shown refusing the list's own previous line.
+ */
+test('the launch-plan check refuses a page left on a superseded release, and a list with no release', () => {
+  const launch = doc('docs/launch.md');
+  const recorded = JSON.parse(doc('docs/releases.json'));
+  const newest = newestRelease(recorded);
+  const lines = launch.split(/\r?\n/);
+  const at = lines.indexOf('## Rollback');
+  const before = lines.slice(0, at).join('\n');
+  const rollback = lines.slice(at).join('\n');
+
+  const gaps = (text, list = recorded) => launchPlanGaps(text, list).join(' | ');
+  assert.equal(gaps(launch), '', 'the shipped page is the one that passes');
+
+  // The page as it stood before this slice: the rollback kept the tag that preceded the release.
+  const superseded = `${before}\n${rollback.replace(`gh release delete ${newest}`, 'gh release delete v0.1.1')}`;
+  assert.notEqual(superseded, launch, 'the mutation changed something');
+  assert.match(gaps(superseded), /gh release on v0\.1\.1 and the newest recorded release is v0\.2\.1/, 'a rollback naming a superseded tag is read, not skipped');
+
+  // The measure pointing at a build nobody is being sent to, written the way the page writes it.
+  const wrongMeasure = `${before}\n${rollback}`.replace(`gh release view ${newest} --json assets`, 'gh release view v0.1.1 --json assets');
+  assert.match(gaps(wrongMeasure), /gh release on v0\.1\.1/, 'a measure naming a superseded tag is read, not skipped');
+
+  const missingField = lines.filter((line) => line !== '## Rollback').join('\n');
+  assert.match(gaps(missingField), /no ## Rollback section/, 'a page that drops a field is read, not skipped');
+
+  // A list is the source, so a list that cannot name a release is a failure of the check itself
+  // rather than a page that passes because there was nothing to compare it with.
+  assert.throws(() => launchPlanGaps(launch, { releases: [] }), /records no release/, 'an empty list is refused');
+  assert.throws(() => launchPlanGaps(launch, {}), /records no release/, 'a list with no releases array is refused');
+  assert.throws(() => newestRelease({ releases: [] }), /records no release/, 'and the newest release is not invented');
+});
