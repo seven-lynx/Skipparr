@@ -58,7 +58,7 @@ seven; a number that was not read with them is not a measurement.
 Delete the release with `gh release delete v0.2.1 --yes` and say why on the page that announced it.
 Deleting the release leaves the tag; `gh release delete --cleanup-tag` removes both, and that is the
 form to use when the build itself is wrong rather than its notes. Nothing already installed breaks:
-the update check reads `latest.yml` from the newest release, so once `v0.2.1` is gone the newest
-release is `v0.1.1` again, and an installed build stays as it is until a newer release appears. A
-person who already has the build keeps it, which is why the rollback is a decision about who
-downloads next, not about who runs now.
+the update check reads `latest.yml` from the newest release, so once this one is gone the newest
+release is the entry below it in `docs/releases.json` again, and an installed build stays as it is
+until a newer release appears. A person who already has the build keeps it, which is why the
+rollback is a decision about who downloads next, not about who runs now.
