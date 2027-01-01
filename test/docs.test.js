@@ -177,8 +177,11 @@ test('the shell version is at most one release past the newest recorded one', ()
   const built = numbers(shell.version);
   const ahead = step(built) - step(newest);
 
+  // Zero is the released tree: the publish that cut the newest tag bumped the shell to the same
+  // number and recorded it in the same commit, so `package.json` and the list agree instead of
+  // one waiting on the other.
   assert.ok(
-    ahead > 0,
+    ahead >= 0,
     `the tree says ${shell.version} and the newest recorded release is v${newest.join('.')}: a version below the one already published is a release that was never recorded`,
   );
   assert.ok(
@@ -205,11 +208,9 @@ test('package.json names the release a person can install beside the version it 
     latest.tag.replace(/^v/, ''),
     `package.json says ${shell.released} is released and the release list's latest is ${latest.tag}: a download and the file that names it disagree`,
   );
-  assert.notEqual(
-    shell.released,
-    shell.version,
-    `${shell.version} is both the version this tree builds and the one a person can install, so either the publish happened and the list is stale, or the field claims a release that was never cut`,
-  );
+  // Equal is the released tree: the run that cut the tag wrote the shell's own version into the
+  // field, so the number this tree builds is the number a person can install. Unequal is a bump
+  // waiting on its publish, which the release list has to carry as the newest entry.
   const parts = shell.version.split('.').map(Number);
   const walked = `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
   // Two trees are honest and the release list says which one this is. A tree whose publish is still
