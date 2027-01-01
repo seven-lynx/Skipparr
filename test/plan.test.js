@@ -217,6 +217,15 @@ test('PLAN.md carries the contract headings', () => {
   assert.ok(lines.length <= 120, 'PLAN.md is ' + lines.length + ' lines: the brief is one page');
 });
 
-test('the plan doc links the brief instead of copying it', () => {
+test('the plan doc links the brief instead of copying it', { skip: planAbsent }, () => {
   assert.ok(plan().includes('The product brief is'), 'docs/plan.md names the page the brief is on');
+  // The tracked half of the same claim: the brief says on its own first lines that it is the brief
+  // and that `docs/plan.md` is the record, so a reader who never gets the local file still lands on
+  // the page that explains it.
+  const brief = readFileSync(new URL('../PLAN.md', import.meta.url), 'utf8');
+  assert.match(
+    brief,
+    /^The product brief for Skipparr, one page\. `docs\/plan\.md` is the execution record/m,
+    'PLAN.md names itself the brief and names the record beside it',
+  );
 });
