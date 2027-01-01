@@ -28,9 +28,9 @@ their project discussions; naming which of them this announcement goes to is the
 
 owner to set
 
-`package.json` says `0.2.0` and `docs/releases.json` records `v0.1.1` as the newest
-published release (2026-12-31), and the tag `v0.2.1` is the one the release run cuts from this tree,
-so the date cannot be earlier than the day `gh release view v0.2.1` answers.
+`package.json` says `0.2.1` and `docs/releases.json` records `v0.2.1` as the newest
+published release, cut by the release run on 2027-01-01, so the date cannot be earlier than the day
+`gh release view v0.2.1` answers.
 
 ## Assets
 

@@ -56,10 +56,10 @@ and republishes Skipparr whenever any of the three upstreams ships a release
   exact source commit, and license (`README.md` "Licensing").
 - **Repository URL.** https://github.com/seven-lynx/skipparr (proved by
   `git remote -v`).
-- **Current version.** `0.2.0` in `package.json`; `v0.1.1` is the last tag
+- **Current version.** `0.2.1` in `package.json`; `v0.2.1` is the last tag
   published, with the installer, portable zip and `latest.yml` attached on
-  2026-12-31, and `README.md` points at the releases page for the install path
-  (`gh release view v0.1.1`).
+  2027-01-01, and `README.md` points at the releases page for the install path
+  (`gh release view v0.2.1`).
 
 ## 2. Install and requirements
 
@@ -103,7 +103,7 @@ node scripts/upstream.mjs --check
 Output captured in this checkout:
 
 ```text
-ok - 3 pins, generated 2026-12-30
+ok - 3 pins, generated 2027-01-01
 ```
 
 (exit 0). `node scripts/badges.mjs --check` also passed ->
@@ -119,7 +119,7 @@ Developer quick start, real output captured in this checkout:
 
 ```powershell
 node scripts/upstream.mjs --check
-# ok - 3 pins, generated 2026-12-30        (exit 0)
+# ok - 3 pins, generated 2027-01-01        (exit 0)
 
 node scripts/notices.mjs --check
 # THIRD-PARTY-NOTICES.md is the pin's own rendering   (exit 0)
@@ -127,13 +127,13 @@ node scripts/notices.mjs --check
 node scripts/badges.mjs --check
 # ok   2 badge(s) current                  (exit 0)
 
-node scripts/release.mjs --dry-run --first 0.2.1
+node scripts/release.mjs --dry-run --first 0.2.2
 ```
 
 The dry-run printed (nothing written, no network for `--first`):
 
 ```text
-would release 0.2.1 (the shell says 0.2.0), pin generated 2026-12-31
+would release 0.2.2 (the shell says 0.2.1), pin generated 2027-01-01
 would download 3 pinned archives:
   radarr   Radarr.master.7.1.2.11103.windows-core-x64.zip
   sonarr   Sonarr.main.4.0.20.3014.win-x64.zip
@@ -346,7 +346,7 @@ normal output goes to stdout.
   `YYYY-MM-DD`. Exactly three apps, no others.
 - **`manifest.json`** (assembled tree) - real example from
   `build/Skipparr/manifest.json` (abridged): `name: skipparr`,
-  `version: 0.2.0`, `pin: 2026-12-30`, `parts: [app, package.json, vendor,
+  `version: 0.2.1`, `pin: 2027-01-01`, `parts: [app, package.json, vendor,
   licenses, THIRD-PARTY-NOTICES.md]`, and per app `version`, `asset`,
   `sha256`, `commit`, `exe: vendor/<s>/<S>.exe`, `licence`,
   `licenceSha256`, `band` (null means self-contained).
@@ -354,7 +354,7 @@ normal output goes to stdout.
   key, in the order BindAddress, Port, LaunchBrowser, ApiKey,
   UpdateMechanism, UpdateAutomatically, AnalyticsEnabled
   (`app/services/layout.mjs` `configXml`).
-- **`latest.yml`** (update feed) - first fact is `version: 0.2.0`, then a
+- **`latest.yml`** (update feed) - first fact is `version: 0.2.1`, then a
   `files` list with url, sha512, size (`build/artifacts/latest.yml`).
 - **`THIRD-PARTY-NOTICES.md`** - rendered from the pin: one section per
   program with repository, version, source commit, Windows archive, license.
@@ -498,9 +498,9 @@ refused run's data directory for reading.
 - **Uninstall/cleanup**: delete `%LOCALAPPDATA%\Skipparr` (state and service
   data); the NSIS install carries `Uninstall Skipparr.exe` beside the
   executable (`app/updater.mjs` `isPortable` detects it).
-- **Released install path**: `v0.1.1` is published on GitHub with
-  `Skipparr-0.1.1-win-x64.exe`, `Skipparr-0.1.1-win-x64.zip` and `latest.yml`
-  (`gh release view v0.1.1`, published 2026-12-31), and `README.md` links the
+- **Released install path**: `v0.2.1` is published on GitHub with
+  `Skipparr-0.2.1-win-x64.exe`, `Skipparr-0.2.1-win-x64.zip` and `latest.yml`
+  (`gh release view v0.2.1`, published 2027-01-01), and `README.md` links the
   releases page for that path.
 - **The browser is a pinned Electron, and it has its own calendar**: every tab
   is that build's Chromium, so Skipparr's own page reports the version and the
@@ -587,8 +587,8 @@ Re-check table: the assertion, and how to re-prove it.
 | Assertion | Evidence |
 |---|---|
 | Repo URL | `git remote -v` -> `origin https://github.com/seven-lynx/skipparr.git` |
-| Version 0.2.0 | `package.json` `"version": "0.2.0"`; `git tag --list` -> `v0.1.1` is the newest tag, so 0.2.0 is built and not yet tagged |
-| v0.1.1 published | `gh release view v0.1.1` -> installer, zip and `latest.yml` attached, published 2026-12-30 |
+| Version 0.2.1 | `package.json` `"version": "0.2.1"`; `git tag --list` -> `v0.2.1` is the newest tag, so the tree and the release are the same number |
+| v0.2.1 published | `gh release view v0.2.1` -> installer, zip and `latest.yml` attached, published 2027-01-01 |
 | License GPL-3.0-only | `package.json` `"license": "GPL-3.0-only"` |
 | Node floor 22 | `package.json` `"engines": {"node": ">=22"}`; `node --version` -> `v24.24.0` |
 | Three services, order | `SERVICES`, `scripts/upstream.mjs:16` `SERVICES = ['radarr','sonarr','prowlarr']` |
@@ -602,10 +602,10 @@ Re-check table: the assertion, and how to re-prove it.
 | State file name | `STATE_FILE`, `app/lifecycle.mjs:20` `STATE_FILE = 'skipparr.json'` |
 | Log tail 200 lines | `TAIL_LINES`, `app/logs.mjs:20` `TAIL_LINES = 200` |
 | Gate timeout 15 min | `GATE_TIMEOUT_MS`, `scripts/release.mjs:548` `GATE_TIMEOUT_MS = 15 * 60 * 1000` |
-| Pin reads clean | `node scripts/upstream.mjs --check` -> `ok - 3 pins, generated 2026-12-30` (exit 0) |
+| Pin reads clean | `node scripts/upstream.mjs --check` -> `ok - 3 pins, generated 2027-01-01` (exit 0) |
 | Notices in sync | `node scripts/notices.mjs --check` -> `THIRD-PARTY-NOTICES.md is the pin's own rendering` (exit 0) |
 | Badges current | `node scripts/badges.mjs --check` -> `ok   2 badge(s) current` (exit 0) |
-| Dry-run writes nothing, no network with `--first` | `node scripts/release.mjs --dry-run --first 0.2.1` -> `would release 0.2.1 (the shell says 0.2.0)...` (exit 0) |
+| Dry-run writes nothing, no network with `--first` | `node scripts/release.mjs --dry-run --first 0.2.2` -> `would release 0.2.2 (the shell says 0.2.1)...` (exit 0) |
 | A `--first` at or below the shell version is refused | `node scripts/release.mjs --dry-run --first 0.2.1` -> `refused: version 0.2.1 is not newer than the shell's 0.2.1` (exit 1) |
 | Electron pin | `node scripts/deps.mjs --check` -> `electron  45.8.3  is the latest release (published 2026-12-30)` (exit 0) |
 | Usage exit code 2 | `node scripts/runtime.mjs` -> `usage: node scripts/runtime.mjs <exe>...` (exit 2); `node scripts/release.mjs` -> `usage: ...` (exit 2) |
