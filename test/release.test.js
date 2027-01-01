@@ -642,6 +642,13 @@ test('a block already dated the version being released is carried, and any other
   const dated = '# Changelog\n\n## [0.2.1] - 2026-12-31\n\n### Fixed\n\n- a thing.\n';
 
   assert.equal(movedChangelog(dated, { version: '0.2.1', day: '2026-12-31' }), dated, 'the page is already the one the tag names');
+  // The heading's day is the local one a person wrote; the run's is UTC. A release cut on the east
+  // side of that line lands on a different day and still names the same version.
+  assert.equal(
+    movedChangelog(dated, { version: '0.2.1', day: '2027-01-01' }),
+    dated,
+    'a heading dated the day before the run still names the version the tag cuts',
+  );
   assert.throws(
     () => movedChangelog(dated, { version: '0.2.2', day: '2026-12-31' }),
     /has no ## \[Unreleased\] heading/,
