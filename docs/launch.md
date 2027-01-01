@@ -1,4 +1,4 @@
-# Launch plan: Skipparr 0.2.0
+# Launch plan: Skipparr 0.2.1
 
 Draft. Audience and date are the owner's to set - the ask `R-20261231-06` is open - and every field
 that is not the repository's to know says so rather than guessing. The publish itself is a separate
@@ -16,7 +16,7 @@ their project discussions; naming which of them this announcement goes to is the
 
 ## Channel
 
-1. The GitHub release page for `v0.2.0`, written by `scripts/release.mjs` from the pin - its notes
+1. The GitHub release page for `v0.2.1`, written by `scripts/release.mjs` from the pin - its notes
    list each bundled program, its version, its source commit and its licence, and say the build is
    unsigned.
 2. `README.md`, which the release page links and which carries the install path and the
@@ -28,9 +28,9 @@ their project discussions; naming which of them this announcement goes to is the
 
 owner to set
 
-`package.json` says `0.2.0` and `docs/releases.json` records `v0.1.1` as the newest
-published release (2026-12-31), so the tag does not exist yet: the date cannot be earlier than the
-day `gh release view v0.2.0` answers.
+`package.json` says `0.2.1` and `docs/releases.json` records `v0.2.1` as the newest
+published release (2026-12-31), so the tag exists: the date cannot be earlier than the
+day `gh release view v0.2.1` answers.
 
 ## Assets
 
@@ -38,7 +38,7 @@ day `gh release view v0.2.0` answers.
 - `docs/branding/logo.svg`, `docs/branding/mark.svg` - the mark in the README and the release page.
 - `docs/screenshots/desktop.png` and `mobile.png` - committed 2026-12-23 and still showing 0.0.1;
   they are replaced by their own step before they are linked, and they are not linked today.
-- The release artifacts themselves: `Skipparr-0.2.0-win-x64.exe`, the portable zip and `latest.yml`.
+- The release artifacts themselves: `Skipparr-0.2.1-win-x64.exe`, the portable zip and `latest.yml`.
 
 ## Success measure
 
@@ -46,7 +46,7 @@ Downloads of the installer and stars on the repository, seven days after the ann
 `gh` reads rather than a dashboard:
 
 ```powershell
-gh release view v0.2.0 --json assets --jq '.assets[] | select(.name | endswith(".exe")) | .downloadCount'
+gh release view v0.2.1 --json assets --jq '.assets[] | select(.name | endswith(".exe")) | .downloadCount'
 gh repo view seven-lynx/Skipparr --json stargazerCount --jq .stargazerCount
 ```
 
@@ -55,10 +55,10 @@ seven; a number that was not read with them is not a measurement.
 
 ## Rollback
 
-Delete the release with `gh release delete v0.2.0 --yes` and say why on the page that announced it.
+Delete the release with `gh release delete v0.2.1 --yes` and say why on the page that announced it.
 Deleting the release leaves the tag; `gh release delete --cleanup-tag` removes both, and that is the
 form to use when the build itself is wrong rather than its notes. Nothing already installed breaks:
-the update check reads `latest.yml` from the newest release, so once `v0.2.0` is gone the newest
-release is `v0.1.1` again, and an installed 0.2.0 stays as it is until a newer release appears. A
+the update check reads `latest.yml` from the newest release, so once `v0.2.1` is gone the newest
+release is `v0.1.1` again, and an installed 0.2.1 stays as it is until a newer release appears. A
 person who already has the build keeps it, which is why the rollback is a decision about who
 downloads next, not about who runs now.
