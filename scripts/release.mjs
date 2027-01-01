@@ -223,8 +223,11 @@ export function movedChangelog(text, { version, day }) {
     // A release that landed under its own heading is not an empty block to move: there is nothing
     // between an `[Unreleased]` and the next section to carry, because the section a person wrote is
     // already dated. The heading is checked instead, so a run that would cut a tag no page names is
-    // still a refusal rather than a quiet publish.
-    const dated = new RegExp(`^## \\[${version.replaceAll('.', '\\.')}\\] - ${day}$`, 'm');
+    // still a refusal rather than a quiet publish. The heading's own day is not compared: a release
+    // cut on the west side of midnight lands under a heading dated the local day the person wrote,
+    // and `dayOf` reads UTC - run 53073393233 refused a block dated 2026-12-31 on a run whose clock
+    // answered 2027-01-01, with the four fixes this changelog already names.
+    const dated = new RegExp(`^## \\[${version.replaceAll('.', '\\.')}\\] - \\d{4}-\\d{2}-\\d{2}$`, 'm');
     if (dated.test(text)) return text;
 
     throw new ReleaseError('CHANGELOG.md', 'has no ## [Unreleased] heading, so there is nothing to move under the release');
