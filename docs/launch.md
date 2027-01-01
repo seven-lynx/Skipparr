@@ -28,9 +28,9 @@ their project discussions; naming which of them this announcement goes to is the
 
 owner to set
 
-`package.json` says `0.2.1` and `docs/releases.json` records `v0.2.1` as the newest
-published release (2026-12-31), so the tag exists: the date cannot be earlier than the
-day `gh release view v0.2.1` answers.
+`package.json` says `0.2.0` and `docs/releases.json` records `v0.1.1` as the newest
+published release (2026-12-31), and the tag `v0.2.1` is the one the release run cuts from this tree,
+so the date cannot be earlier than the day `gh release view v0.2.1` answers.
 
 ## Assets
 
@@ -59,6 +59,6 @@ Delete the release with `gh release delete v0.2.1 --yes` and say why on the page
 Deleting the release leaves the tag; `gh release delete --cleanup-tag` removes both, and that is the
 form to use when the build itself is wrong rather than its notes. Nothing already installed breaks:
 the update check reads `latest.yml` from the newest release, so once `v0.2.1` is gone the newest
-release is `v0.1.1` again, and an installed 0.2.1 stays as it is until a newer release appears. A
+release is `v0.1.1` again, and an installed build stays as it is until a newer release appears. A
 person who already has the build keeps it, which is why the rollback is a decision about who
 downloads next, not about who runs now.

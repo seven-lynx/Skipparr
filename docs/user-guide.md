@@ -56,10 +56,10 @@ and republishes Skipparr whenever any of the three upstreams ships a release
   exact source commit, and license (`README.md` "Licensing").
 - **Repository URL.** https://github.com/seven-lynx/skipparr (proved by
   `git remote -v`).
-- **Current version.** `0.2.1` in `package.json`; `v0.2.1` is the last tag
+- **Current version.** `0.2.0` in `package.json`; `v0.1.1` is the last tag
   published, with the installer, portable zip and `latest.yml` attached on
   2026-12-31, and `README.md` points at the releases page for the install path
-  (`gh release view v0.2.1`).
+  (`gh release view v0.1.1`).
 
 ## 2. Install and requirements
 
@@ -346,7 +346,7 @@ normal output goes to stdout.
   `YYYY-MM-DD`. Exactly three apps, no others.
 - **`manifest.json`** (assembled tree) - real example from
   `build/Skipparr/manifest.json` (abridged): `name: skipparr`,
-  `version: 0.2.1`, `pin: 2026-12-30`, `parts: [app, package.json, vendor,
+  `version: 0.2.0`, `pin: 2026-12-30`, `parts: [app, package.json, vendor,
   licenses, THIRD-PARTY-NOTICES.md]`, and per app `version`, `asset`,
   `sha256`, `commit`, `exe: vendor/<s>/<S>.exe`, `licence`,
   `licenceSha256`, `band` (null means self-contained).
@@ -354,7 +354,7 @@ normal output goes to stdout.
   key, in the order BindAddress, Port, LaunchBrowser, ApiKey,
   UpdateMechanism, UpdateAutomatically, AnalyticsEnabled
   (`app/services/layout.mjs` `configXml`).
-- **`latest.yml`** (update feed) - first fact is `version: 0.2.1`, then a
+- **`latest.yml`** (update feed) - first fact is `version: 0.2.0`, then a
   `files` list with url, sha512, size (`build/artifacts/latest.yml`).
 - **`THIRD-PARTY-NOTICES.md`** - rendered from the pin: one section per
   program with repository, version, source commit, Windows archive, license.
@@ -498,9 +498,9 @@ refused run's data directory for reading.
 - **Uninstall/cleanup**: delete `%LOCALAPPDATA%\Skipparr` (state and service
   data); the NSIS install carries `Uninstall Skipparr.exe` beside the
   executable (`app/updater.mjs` `isPortable` detects it).
-- **Released install path**: `v0.2.1` is published on GitHub with
-  `Skipparr-0.2.1-win-x64.exe`, `Skipparr-0.2.1-win-x64.zip` and `latest.yml`
-  (`gh release view v0.2.1`, published 2026-12-31), and `README.md` links the
+- **Released install path**: `v0.1.1` is published on GitHub with
+  `Skipparr-0.1.1-win-x64.exe`, `Skipparr-0.1.1-win-x64.zip` and `latest.yml`
+  (`gh release view v0.1.1`, published 2026-12-31), and `README.md` links the
   releases page for that path.
 - **The browser is a pinned Electron, and it has its own calendar**: every tab
   is that build's Chromium, so Skipparr's own page reports the version and the
@@ -587,8 +587,8 @@ Re-check table: the assertion, and how to re-prove it.
 | Assertion | Evidence |
 |---|---|
 | Repo URL | `git remote -v` -> `origin https://github.com/seven-lynx/skipparr.git` |
-| Version 0.2.1 | `package.json` `"version": "0.2.1"`; `git tag --list` -> `v0.2.1` is the newest tag, so 0.2.1 is built and tagged |
-| v0.2.1 published | `gh release view v0.2.1` -> installer, zip and `latest.yml` attached, published 2026-12-31 |
+| Version 0.2.0 | `package.json` `"version": "0.2.0"`; `git tag --list` -> `v0.1.1` is the newest tag, so 0.2.0 is built and not yet tagged |
+| v0.1.1 published | `gh release view v0.1.1` -> installer, zip and `latest.yml` attached, published 2026-12-30 |
 | License GPL-3.0-only | `package.json` `"license": "GPL-3.0-only"` |
 | Node floor 22 | `package.json` `"engines": {"node": ">=22"}`; `node --version` -> `v24.24.0` |
 | Three services, order | `SERVICES`, `scripts/upstream.mjs:16` `SERVICES = ['radarr','sonarr','prowlarr']` |
