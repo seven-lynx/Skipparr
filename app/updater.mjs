@@ -245,7 +245,7 @@ export function originProblem(url, { allow = null } = {}) {
     return 'carries credentials, which a release download never does';
   }
 
-  const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+  const loopback = parsed.hostname === '127.0.0.1';
   if (widened && loopback) return null;
   if (parsed.port !== '' || !RELEASE_HOSTS.has(parsed.hostname)) {
     return `is not the release host (${parsed.host})`;
