@@ -214,3 +214,56 @@ test('the page paints the answer and its button asks the window, never a browser
   assert.match(PAGE, /closest\('\[data-update-check\]'\)/);
   assert.doesNotMatch(PAGE, /window\.open\(|<a [^>]*href="https?:/);
 });
+
+/**
+ * The menu bar: the other way in, and the one a person tries first.
+ *
+ * Skipparr built no application menu, so the window showed Electron's default - Reload, Toggle
+ * Developer Tools, Force Reload, and a Help submenu that reaches a browser. On a product whose one
+ * promise is that it is not a browser, that menu is the promise contradicted by the second thing a
+ * person looks at. This reads the template the window sets, and the click handlers it carries.
+ */
+
+const MENU = readFileSync(new URL('../app/menu.mjs', import.meta.url), 'utf8');
+
+test('the menu is three items under the product name, and none of them is a browser verb', async () => {
+  const { appMenuTemplate, MENU_CHECK_LABEL } = await import('../app/menu.mjs');
+
+  assert.equal(MENU_CHECK_LABEL, 'Check for updates');
+
+  const clicked = [];
+  const template = appMenuTemplate({
+    onCheck: () => clicked.push('check'),
+    onAbout: () => clicked.push('about'),
+    onQuit: () => clicked.push('quit'),
+  });
+
+  assert.equal(template.length, 1, 'one root, not a row of menus');
+  assert.equal(template[0].label, 'Skipparr');
+
+  const items = template[0].submenu;
+  assert.deepEqual(
+    items.map((item) => (item.type === 'separator' ? '---' : item.label)),
+    ['Check for updates', 'About Skipparr', '---', 'Quit'],
+  );
+
+  for (const item of items) {
+    if (item.type === 'separator') continue;
+    item.click();
+  }
+  assert.deepEqual(clicked, ['check', 'about', 'quit'], 'each item calls the handler it was given');
+});
+
+test('no menu item reloads, inspects or opens a window that is not ours', () => {
+  for (const forbidden of ['reload', 'forceReload', 'toggleDevTools', 'resetZoom', 'zoomIn', 'togglefullscreen']) {
+    assert.doesNotMatch(MENU, new RegExp(`['"\`]${forbidden}['"\`]`, 'i'), `${forbidden} is a browser's verb`);
+  }
+  assert.doesNotMatch(MENU, /role:\s*['"`](?:reload|forceReload|toggleDevTools|help)['"`]/);
+  assert.doesNotMatch(MENU, /shell\.openExternal|openExternal\(/, 'the Help submenu was the way out to a browser');
+});
+
+test('the window sets that menu on launch, and nothing else does', () => {
+  assert.match(MAIN, /import \{[^}]*appMenuTemplate[^}]*\} from '\.\/menu\.mjs'/);
+  assert.match(MAIN, /Menu\.setApplicationMenu\(/);
+  assert.match(MAIN, /onCheck: \(\) => void updateNow\(/, 'the menu item runs the same check as the button');
+});

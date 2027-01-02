@@ -34,7 +34,9 @@ import { ping as statusPing } from './services/status.mjs';
 import { createSupervisor } from './services/supervisor.mjs';
 import { provisionFromPlan, readWiringBack, syncFlaresolverrProxy } from './services/wiring.mjs';
 import { createTabHost } from './tabs.mjs';
-import { createUpdateCheck, isPortable, readOnce } from './updater.mjs';import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
+import { appMenuTemplate } from './menu.mjs';
+import { createUpdateCheck, isPortable, readOnce } from './updater.mjs';
+import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
 
 /**
  * The Electron main process: the one window this product is seen through.
@@ -1126,6 +1128,20 @@ if (process.argv.includes(SELFTEST)) {
     });
 
     const window = createWindow();
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate(
+        appMenuTemplate({
+          onCheck: () => void updateNow(window),
+          onAbout: () => {
+            if (chrome !== null && chrome.active() !== CHROME_TAB) chrome.activate(CHROME_TAB);
+            revealWindow(mainWindow);
+          },
+          onQuit: () => {
+            void quitPath.quit();
+          },
+        }),
+      ),
+    );
     createAppTray();
 
     launch = startServices(window);
