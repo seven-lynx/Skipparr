@@ -441,26 +441,132 @@ test("the README sends a stuck person to the guide's troubleshooting section", (
  * owner's to set, and a draft that quietly filled them would be a decision nobody made - so each
  * one says `owner to set` until it is answered, and this read refuses a page that drops the mark or
  * drops a field.
+ *
+ * The tag the page names is not a literal either. The page announces a release and offers the
+ * command that deletes it, and both are the release a person downloads - `docs/releases.json`'s
+ * newest line - so a page left standing after the next cut deletes a tag that is no longer the
+ * newest and counts downloads of a build nobody is being sent to. A tag here is a copy of a fact
+ * that lives in the release list, the same way the guide's three copies are.
  */
+const LAUNCH_HEADINGS = ['Audience', 'Channel', 'Date', 'Assets', 'Success measure', 'Rollback'];
+
+/** The newest release the list records, comparing the numbers rather than the strings. */
+function newestRelease(recorded) {
+  const numbers = (tag) => tag.replace(/^v/, '').split('.').map(Number);
+  const step = (v) => v[0] * 10_000 + v[1] * 100 + v[2];
+  const entries = Array.isArray(recorded?.releases) ? recorded.releases : [];
+  if (entries.length === 0) throw new Error('docs/releases.json records no release, so no tag can be announced');
+
+  return entries
+    .filter((entry) => typeof entry?.tag === 'string')
+    .map((entry) => entry.tag)
+    .sort((a, b) => step(numbers(b)) - step(numbers(a)))[0];
+}
+
+/**
+ * What is wrong with this launch plan against this release list, as a list of sentences. Empty is
+ * the page a person can be sent to.
+ */
+function launchPlanGaps(launch, recorded) {
+  const lines = launch.split(/\r?\n/);
+  const newest = newestRelease(recorded);
+  const listed = new Set(recorded.releases.map((entry) => entry?.tag).filter((tag) => typeof tag === 'string'));
+  const gaps = [];
+
+  for (const heading of LAUNCH_HEADINGS) {
+    if (!lines.includes('## ' + heading)) gaps.push(`docs/launch.md has no ## ${heading} section`);
+  }
+
+  for (const [index, line] of lines.entries()) {
+    for (const match of line.matchAll(/v\d+\.\d+\.\d+/g)) {
+      const tag = match[0];
+      if (!listed.has(tag)) {
+        gaps.push(`docs/launch.md:${index + 1} names ${tag}, which docs/releases.json does not record`);
+      } else if (tag !== newest) {
+        gaps.push(`docs/launch.md:${index + 1} names ${tag} and the newest recorded release is ${newest}`);
+      }
+    }
+    // The page's one operational command is `gh release delete`, so a `gh release` line that
+    // reads or deletes anything else is the rollback of a release that is not the one on the page.
+    for (const match of line.matchAll(/gh release (?:delete|view|edit) (v\d+\.\d+\.\d+)/g)) {
+      if (match[1] !== newest) {
+        gaps.push(`docs/launch.md:${index + 1} runs gh release on ${match[1]} and the newest recorded release is ${newest}`);
+      }
+    }
+  }
+
+  return gaps;
+}
+
+/** A section of the page by its heading, to the next heading of the same level. */
+function launchSection(launch, name) {
+  const lines = launch.split(/\r?\n/);
+  const at = lines.indexOf('## ' + name);
+  if (at < 0) return null;
+  const rest = lines.slice(at + 1);
+  const next = rest.findIndex((line) => line.startsWith('## '));
+  return (next < 0 ? rest : rest.slice(0, next)).join('\n');
+}
+
 test('the launch plan carries its six fields, and the owner two say whose call they are', () => {
   const launch = doc('docs/launch.md');
-  const headings = ['Audience', 'Channel', 'Date', 'Assets', 'Success measure', 'Rollback'];
+  const newest = newestRelease(JSON.parse(doc('docs/releases.json')));
 
+  assert.deepEqual(launchPlanGaps(launch, JSON.parse(doc('docs/releases.json'))), [], 'the page announces the newest release');
+
+  const headings = LAUNCH_HEADINGS;
   for (const heading of headings) {
     assert.ok(launch.split(/\r?\n/).includes('## ' + heading), 'docs/launch.md has its ## ' + heading + ' section');
   }
-  const section = (name) => {
-    const at = launch.split(/\r?\n/).indexOf('## ' + name);
-    if (at < 0) return null;
-    const rest = launch.split(/\r?\n/).slice(at + 1);
-    const next = rest.findIndex((line) => line.startsWith('## '));
-    return (next < 0 ? rest : rest.slice(0, next)).join('\n');
-  };
 
-  assert.match(section('Audience').trim(), /^owner to set/, 'the audience is the owner to set');
-  assert.match(section('Date').trim(), /^owner to set/, 'the date is the owner to set');
-  assert.match(section('Success measure'), /gh release view v0\.2\.1 --json assets/, 'the measure is a gh read of the release');
-  assert.match(section('Success measure'), /gh repo view seven-lynx\/Skipparr --json stargazerCount/, 'and a gh read of the stars');
-  assert.match(section('Rollback'), /gh release delete v0\.2\.1/, 'the rollback names the command that undoes the release');
+  assert.match(launchSection(launch, 'Audience').trim(), /^owner to set/, 'the audience is the owner to set');
+  assert.match(launchSection(launch, 'Date').trim(), /^owner to set/, 'the date is the owner to set');
+  assert.ok(
+    launchSection(launch, 'Success measure').includes(`gh release view ${newest} --json assets`),
+    `the measure is a gh read of ${newest}, the release a person downloads`,
+  );
+  assert.match(launchSection(launch, 'Success measure'), /gh repo view seven-lynx\/Skipparr --json stargazerCount/, 'and a gh read of the stars');
+  assert.ok(
+    launchSection(launch, 'Rollback').includes(`gh release delete ${newest}`),
+    `the rollback names the command that undoes ${newest}`,
+  );
   assert.match(doc('README.md'), /docs\/launch\.md/, 'the README points at the page');
+});
+
+/**
+ * The check above proves the page; this proves the check. Each case is a page that could have been
+ * shipped - the one standing after a cut, the one whose rollback kept an older tag, the one that
+ * lost a field - written into a copy of the shipped page in memory, and the same reading that
+ * passed the page has to refuse it by naming the tag or the field. A comparison against a list
+ * that moves is worth nothing until it is shown refusing the list's own previous line.
+ */
+test('the launch-plan check refuses a page left on a superseded release, and a list with no release', () => {
+  const launch = doc('docs/launch.md');
+  const recorded = JSON.parse(doc('docs/releases.json'));
+  const newest = newestRelease(recorded);
+  const lines = launch.split(/\r?\n/);
+  const at = lines.indexOf('## Rollback');
+  const before = lines.slice(0, at).join('\n');
+  const rollback = lines.slice(at).join('\n');
+
+  const gaps = (text, list = recorded) => launchPlanGaps(text, list).join(' | ');
+  assert.equal(gaps(launch), '', 'the shipped page is the one that passes');
+
+  // The page as it stood before this slice: the rollback kept the tag that preceded the release.
+  const superseded = `${before}\n${rollback.replace(`gh release delete ${newest}`, 'gh release delete v0.1.1')}`;
+  assert.notEqual(superseded, launch, 'the mutation changed something');
+  assert.match(gaps(superseded), /gh release on v0\.1\.1 and the newest recorded release is v0\.2\.1/, 'a rollback naming a superseded tag is read, not skipped');
+
+  // The measure pointing at a build nobody is being sent to, written the way the page writes it.
+  const wrongMeasure = `${before}\n${rollback}`.replace(`gh release view ${newest} --json assets`, 'gh release view v0.1.1 --json assets');
+  assert.match(gaps(wrongMeasure), /gh release on v0\.1\.1/, 'a measure naming a superseded tag is read, not skipped');
+
+  const missingField = lines.filter((line) => line !== '## Rollback').join('\n');
+  assert.match(gaps(missingField), /no ## Rollback section/, 'a page that drops a field is read, not skipped');
+
+  // A list is the source, so a list that cannot name a release is a failure of the check itself
+  // rather than a page that passes because there was nothing to compare it with.
+  assert.throws(() => launchPlanGaps(launch, { releases: [] }), /records no release/, 'an empty list is refused');
+  assert.throws(() => launchPlanGaps(launch, {}), /records no release/, 'a list with no releases array is refused');
+  assert.throws(() => newestRelease({ releases: [] }), /records no release/, 'and the newest release is not invented');
 });
