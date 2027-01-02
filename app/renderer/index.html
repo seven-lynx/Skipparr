@@ -525,6 +525,18 @@
       globalThis.skipparr?.checkForUpdates?.();
     });
 
+    // The two update switches ask the window, which persists the pair and paints the answer back.
+    about.addEventListener('change', (event) => {
+      const which = event.target.closest('[data-update-automatic]')
+        ? 'automatic'
+        : event.target.closest('[data-update-onquit]')
+          ? 'installOnQuit'
+          : null;
+      if (which === null) return;
+
+      globalThis.skipparr?.setUpdateSettings?.(which, event.target.checked === true);
+    });
+
     // The nav controls ask the window, which holds the service view the button is about.
     nav.addEventListener('click', (event) => {
       const button = event.target.closest('button[data-nav]');

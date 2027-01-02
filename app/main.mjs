@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
-import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, FLARE_CHANNEL, FLARE_TOGGLE_CHANNEL, LOG_CHANNEL, LOG_HEIGHT, NAV_CHANNEL, NAV_STATE_CHANNEL, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, UPDATE_CHANNEL, UPDATE_CHECK_CHANNEL, WIRING_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
+import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, FLARE_CHANNEL, FLARE_TOGGLE_CHANNEL, LOG_CHANNEL, LOG_HEIGHT, NAV_CHANNEL, NAV_STATE_CHANNEL, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, UPDATE_CHANNEL, UPDATE_CHECK_CHANNEL, UPDATE_SETTINGS_CHANNEL, WIRING_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
@@ -918,9 +918,21 @@ function pushAbout(window) {
     console.error(`memory: ${error.message}`);
   }
 
+  // The two switches travel with the panel, read from the state file each time: a toggle the page
+  // painted from its own click and the window never wrote would be a switch that forgets itself.
+  let settings = { automatic: false, installOnQuit: false };
+  try {
+    settings = readUpdateSettings({ root: ROOT });
+  } catch (error) {
+    console.error(`update: ${error.message}`);
+  }
+
   window.webContents.send(ABOUT_CHANNEL, {
     version: app.getVersion(),
     memory,
+    portable: isBuildPortable(),
+    automatic: settings.automatic,
+    installOnQuit: settings.installOnQuit,
     update: readFeed(window),
   });
 }
@@ -1153,6 +1165,44 @@ if (process.argv.includes(SELFTEST)) {
       if (target === null || event.sender !== target.webContents) return;
 
       void updateNow(target);
+    });
+
+    // One of the two update switches, from our own page. The window validates the pair rather than
+    // trusting the page: an automatic off puts install-on-quit off with it, because there would be
+    // nothing to install - and turning automatic on starts the clock, off stops it.
+    ipcMain.on(UPDATE_SETTINGS_CHANNEL, (event, which, on) => {
+      const target = mainWindow;
+      if (target === null || event.sender !== target.webContents) return;
+
+      if (which !== 'automatic' && which !== 'installOnQuit') {
+        console.error(`update: ${JSON.stringify(which)} is not an update setting`);
+
+        return;
+      }
+      if (typeof on !== 'boolean') {
+        console.error(`update: ${which} was given ${JSON.stringify(on)} instead of true or false`);
+
+        return;
+      }
+
+      try {
+        writeUpdateSettings({
+          root: ROOT,
+          ...(which === 'automatic' ? { automatic: on, ...(on === false ? { installOnQuit: false } : {}) } : { installOnQuit: on }),
+        });
+      } catch (error) {
+        console.error(`update: ${error.message}`);
+      }
+
+      if (which === 'automatic') {
+        if (on) {
+          startAutoUpdate();
+        } else if (autoUpdate !== null) {
+          autoUpdate.stop();
+        }
+      }
+
+      pushAbout(target);
     });
 
     // The first run's answers, from our own page and nowhere else. The state machine is what

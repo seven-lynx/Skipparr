@@ -122,6 +122,12 @@ contextBridge.exposeInMainWorld('skipparr', {
   },
 
   /**
+   * Turn one update switch on or off. `which` is `automatic` or `installOnQuit` and `on` is a
+   * boolean; anything else is refused by the window rather than by this bridge.
+   */
+  setUpdateSettings: (which, on) => ipcRenderer.send('skipparr:update-settings', which, on === true),
+
+  /**
    * Ask the window to navigate the service on screen: `back`, `forward` or `refresh`.
    *
    * The page cannot reach a service view - it has no webContents - so the action travels to the
