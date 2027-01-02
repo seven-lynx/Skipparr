@@ -196,6 +196,6 @@ test('main polls the services it started and hands the reports to our own page',
   assert.match(MAIN, /webContents\.send\(STATUS_CHANNEL, reports\)/, "and pushes them on the bar's channel");
   assert.match(MAIN, /startPolling\(window, launched\.services\)/, 'started once the services are up');
   assert.match(MAIN, /setInterval\(tick, POLL_MS\)/, 'on a cadence rather than once');
-  assert.match(MAIN, /services: \[stopRunning, stopPolling\]/, 'the quit path ends the poll with the services');
+  assert.match(MAIN, /services: \[stopRunning, stopPolling, installOnQuit\]/, 'the quit path ends the poll with the services');
   assert.equal(STATUS_CHANNEL, 'skipparr:status', "the bar's channel is the model's name");
 });

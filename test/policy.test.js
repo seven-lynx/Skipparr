@@ -197,7 +197,7 @@ test('main.mjs gives the preferences to every view, serves its own page, and han
   assert.match(main, /if \(!isChromeUrl\(url\)\) event\.preventDefault\(\)/, 'and it goes nowhere else');
   assert.match(
     main,
-    /createQuitPath\(\{ app, services: \[stopRunning, stopPolling\] \}\)/,
+    /createQuitPath\(\{ app, services: \[stopRunning, stopPolling, installOnQuit\] \}\)/,
     'the quit path reads the services a launch registered, not the empty list it was built with',
   );
 });

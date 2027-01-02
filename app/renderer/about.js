@@ -32,10 +32,10 @@ export const INSTALL_ON_QUIT_LABEL = 'install without asking when I quit';
 /**
  * The two switches and the sentence under them.
  *
- * The second is disabled while the first is off, because an install at quit with nothing fetched is
- * a promise this product could not keep - and a switch a person can turn on while it does nothing is
- * a switch that lies. A portable build shows both disabled with the reason, because it can neither
- * fetch nor replace itself.
+ * The second is disabled while the first is off, because an install at quit with nothing downloaded
+ * is a promise this product could not keep - and a switch a person can turn on while it does nothing
+ * is a switch that lies. A portable build shows both disabled with the reason, because it can neither
+ * download nor replace itself.
  *
  * What the switches never do is a line of its own: no service is updated by this, the three are
  * pinned by the build, and an update runs when the app quits rather than under a window that is
