@@ -8,6 +8,7 @@ import {
   apiKey,
   configXml,
   dataDir,
+  keepBrowserOff,
   readConfig,
   seedConfig,
 } from '../app/services/layout.mjs';
@@ -94,15 +95,81 @@ test('an edit a user made survives the next start', (t) => {
   const dir = dataDir(base, 'radarr');
   const seeded = seedConfig({ dir, port: 7878 });
 
-  const edited = configXml({ ...seeded.values, Port: '17999', LaunchBrowser: 'True' });
+  const edited = configXml({ ...seeded.values, Port: '17999' });
   writeFileSync(seeded.file, edited, 'utf8');
 
   const again = seedConfig({ dir, port: 7878 });
 
   assert.equal(again.created, false);
   assert.equal(again.values.Port, '17999', 'the port the user chose, not the one we were handed');
-  assert.equal(again.values.LaunchBrowser, 'True');
   assert.equal(readFileSync(again.file, 'utf8'), edited, 'still their file');
+});
+
+test('the browser switch is turned off and every other byte of the file is left alone', (t) => {
+  const base = root(t);
+  const dir = dataDir(base, 'radarr');
+  seedConfig({ dir, port: 7878 });
+
+  const theirs = [
+    '<Config>',
+    '  <BindAddress>127.0.0.1</BindAddress>',
+    '  <Port>17999</Port>',
+    '  <LaunchBrowser>True</LaunchBrowser>',
+    '  <ApiKey>0123456789abcdef0123456789abcdef</ApiKey>',
+    '  <InstanceName>A name I chose</InstanceName>',
+    '</Config>',
+    '',
+  ].join('\r\n');
+  writeFileSync(join(dir, 'config.xml'), theirs, 'utf8');
+
+  const found = keepBrowserOff(join(dir, 'config.xml'));
+
+  assert.equal(found.rewritten, true);
+  assert.equal(readFileSync(found.file, 'utf8'), theirs.replace('<LaunchBrowser>True</LaunchBrowser>', '<LaunchBrowser>False</LaunchBrowser>'));
+  assert.match(readFileSync(found.file, 'utf8'), /\r\n {2}<Port>17999/, 'the endings and the indentation are the ones it had');
+  assert.match(readFileSync(found.file, 'utf8'), /<InstanceName>A name I chose<\/InstanceName>/, 'a key this module has never heard of is still there');
+});
+
+test('a Forms sign-in becomes the loopback exemption, and the method and the bind stay the user\'s', (t) => {
+  const base = root(t);
+  const dir = dataDir(base, 'radarr');
+  seedConfig({ dir, port: 7878 });
+
+  const theirs = [
+    '<Config>',
+    '  <BindAddress>127.0.0.1</BindAddress>',
+    '  <LaunchBrowser>False</LaunchBrowser>',
+    '  <AuthenticationMethod>Forms</AuthenticationMethod>',
+    '  <AuthenticationRequired>Enabled</AuthenticationRequired>',
+    '</Config>',
+    '',
+  ].join('\n');
+  writeFileSync(join(dir, 'config.xml'), theirs, 'utf8');
+
+  assert.equal(keepBrowserOff(join(dir, 'config.xml')).rewritten, true);
+
+  const after = readFileSync(join(dir, 'config.xml'), 'utf8');
+  assert.equal(
+    after,
+    theirs.replace('<AuthenticationRequired>Enabled</AuthenticationRequired>', '<AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired>'),
+    'one element changed, and it is the one that ends the sign-in page',
+  );
+  assert.match(after, /<AuthenticationMethod>Forms<\/AuthenticationMethod>/, 'the method governs everything that is not loopback and stays');
+  assert.match(after, /<BindAddress>127\.0\.0\.1<\/BindAddress>/, 'and the service is still loopback only');
+});
+
+test('a file whose switch is already off, or absent, is not written at all', (t) => {
+  const base = root(t);
+  const dir = dataDir(base, 'radarr');
+  seedConfig({ dir, port: 7878 });
+
+  const before = readFileSync(join(dir, 'config.xml'));
+  assert.equal(keepBrowserOff(join(dir, 'config.xml')).rewritten, false);
+  assert.deepEqual(readFileSync(join(dir, 'config.xml')), before);
+
+  writeFileSync(join(dir, 'config.xml'), '<Config>\n  <Port>7878</Port>\n</Config>\n', 'utf8');
+  assert.equal(keepBrowserOff(join(dir, 'config.xml')).rewritten, false);
+  assert.equal(readFileSync(join(dir, 'config.xml'), 'utf8'), '<Config>\n  <Port>7878</Port>\n</Config>\n');
 });
 
 test('the data directory is under one root per service, and only a known service names one', (t) => {

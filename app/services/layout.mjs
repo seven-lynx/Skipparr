@@ -16,8 +16,28 @@ import { join } from 'node:path';
  * to true with a six-hour check - a bundled service would replace itself out from under the pin.
  * `UpdateAutomatically=False` is the installed lever that keeps that schedule off.
  *
- * An existing `config.xml` is read and handed back, never rewritten: it may carry a user's own
- * edit, and a second start that overwrote it would be the product deciding it knows better.
+ * An existing `config.xml` is read and handed back, and two keys in it are the exception; the
+ * header keeps the argument for both in one place below.
+ *
+ * `LaunchBrowser` first: a service that opens the desktop's default browser puts Skipparr's own
+ * service in a Firefox tab, which is the thing this application exists to replace, and a start
+ * cannot ask first: the tab is already open by the time anyone could. So `LaunchBrowser` True is
+ * set to False in place, every other byte of the file untouched. It is the only key this module
+ * ever writes into a file it did not write, and a user's edit to it is not honoured: a start that
+ * opens a browser is not a preference this product offers.
+ *
+ * `AuthenticationRequired` second: the three windows are embedded views on `127.0.0.1`, so a
+ * Forms sign-in is a password box painted for a database on the same machine, which the person
+ * in front of the window cannot need and has no password for. `DisabledForLocalAddresses` is the
+ * pinned build's own answer - `UiAuthorizationHandler` succeeds for a request whose remote address
+ * is local and asks for a form from anywhere else, present in all three pinned `*.Http.dll`s - so
+ * a loopback request needs no sign-in and the service still refuses one from another machine.
+ * The method itself stays whatever the user set, because it governs everything that is not
+ * loopback, and `BindAddress` is still `127.0.0.1` and still refused when it is not.
+ *
+ * The alternative, signing in on the user's behalf with a credential this product generates and
+ * stores, is refused for what it costs: a password written into a file the service read, to get
+ * around a form a loopback-only service does not need.
  */
 
 /** The three services this product owns, and the only names a path may be built from. */
@@ -31,6 +51,24 @@ const INSTALL_ROOTS = ['ProgramData', 'APPDATA', 'LOCALAPPDATA'];
 
 /** Loopback, never `*`: nothing here is meant to answer from another machine. */
 const BIND = '127.0.0.1';
+
+/** The one key of an existing file that is the product's, never the user's. */
+const INVARIANT = 'LaunchBrowser';
+
+/**
+ * The sign-in answer the product owns, and the value a loopback request gets.
+ *
+ * `AuthenticationRequired` is the pinned build's `AuthenticationRequiredType`, read from
+ * `config.xml`; `DisabledForLocalAddresses` is the member its own settings page offers as
+ * "Disabled for Local Addresses". Written when a file says it is required, so a Forms install
+ * that upgrades is turned around without a sign-in page reaching anyone.
+ */
+const SIGN_IN = 'AuthenticationRequired';
+
+const LOOPBACK_NEEDS_NO_SIGN_IN = 'DisabledForLocalAddresses';
+
+/** The keys this module may set in a file it did not write, and only when they are not already so. */
+const OURS = Object.freeze([[INVARIANT, 'False'], [SIGN_IN, LOOPBACK_NEEDS_NO_SIGN_IN]]);
 
 /** Written in this order, which is the order the pinned build's own first `config.xml` uses. */
 const SEEDED = [
@@ -120,6 +158,77 @@ export function readConfig(dir) {
   }
 
   return values;
+}
+
+/**
+ * The file as it is on disk, with every run of line endings kept: a rewrite of one key must not
+ * turn a file the service wrote into a file with different endings everywhere.
+ *
+ * A `config.xml` is the service's own document, written on Windows with `\r\n` and read back
+ * here byte for byte. Rewriting it through a parsed value would reorder nothing but would
+ * normalize what the service wrote, and the next diff of a user's file would be every line.
+ */
+function readText(file) {
+  const bytes = readFileSync(file).toString('utf8');
+
+  return bytes.charCodeAt(0) === 0xfeff ? bytes.slice(1) : bytes;
+}
+
+/**
+ * The same document with the browser switch off, and nothing else changed.
+ *
+ * One element, replaced in place. The file's endings, spacing, ordering and any key this module
+ * has never heard of survive because the only thing that is written is the element itself, and a
+ * document that does not carry the element is left as it is: a file this pattern cannot match is
+ * not a file this module may rewrite.
+ */
+export function withoutBrowserLaunch(text) {
+  return text.replace(/(<LaunchBrowser>)([^<]*?)(<\/LaunchBrowser>)/g, (whole, open, value, close) =>
+    value === 'False' ? whole : `${open}False${close}`,
+  );
+}
+
+/**
+ * The same document with one element's value replaced, or the text unchanged when it already says
+ * that. Every other byte stays, which is what makes one rewrite of a service's own file safe.
+ *
+ * The pattern is the element's whole line, so an indented key keeps its indentation and a value
+ * this module writes cannot be spliced into anything but that element.
+ */
+export function withValue(text, key, value) {
+  const pattern = new RegExp(`(<${key}>)([^<]*?)(<\\/${key}>)`, 'g');
+
+  return text.replace(pattern, (whole, open, current, close) =>
+    current === value ? whole : `${open}${value}${close}`,
+  );
+}
+
+/**
+ * Makes the two keys the product owns say what the product needs, and reports whether it wrote.
+ *
+ * `LaunchBrowser` is False and `AuthenticationRequired` is the loopback exemption (see the
+ * header). A file that already says both, or does not carry one of them at all, is not written
+ * at all: an absent key is the build's default, and the start line already carries `nobrowser`,
+ * so there is nothing here worth a write.
+ */
+export function keepBrowserOff(file) {
+  const text = readText(file);
+
+  let changed = withoutBrowserLaunch(text);
+  for (const [key, value] of OURS) {
+    if (key === INVARIANT) continue;
+    changed = withValue(changed, key, value);
+  }
+
+  if (changed === text) return { file, rewritten: false };
+
+  try {
+    writeFileSync(file, changed, 'utf8');
+  } catch (error) {
+    throw new LayoutError('config.xml', `cannot be rewritten (${error.code ?? error.message})`);
+  }
+
+  return { file, rewritten: true };
 }
 
 /**
@@ -329,6 +438,13 @@ export async function prepareService({
   }
 
   const existing = readConfig(dir);
+
+  // The keys of a file this module did not write that are still the product's to set.
+  if (existing !== null && (existing[INVARIANT] === 'True' || existing[SIGN_IN] === 'Enabled')) {
+    keepBrowserOff(join(dir, 'config.xml'));
+    existing[INVARIANT] = 'False';
+    existing[SIGN_IN] = LOOPBACK_NEEDS_NO_SIGN_IN;
+  }
 
   let remembered = null;
   if (existing !== null) {

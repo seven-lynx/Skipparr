@@ -104,7 +104,7 @@ test('the pinned exe is spawned with the measured data argument, no window and i
 
   assert.equal(calls.length, 1, 'one start is one process');
   assert.equal(calls[0].exe, EXE, 'the vendored exe, not one found on the PATH');
-  assert.deepEqual(calls[0].args, [dataArgument(DIR)], 'the directory it is told to own');
+  assert.deepEqual(calls[0].args, [dataArgument(DIR), '/nobrowser'], 'the directory it is told to own, and the switch that keeps a browser shut');
   assert.equal(calls[0].args[0], `/data=${DIR}`, 'the switch the pinned build answers to');
   assert.equal(calls[0].options.cwd, dirname(EXE), 'run beside its own dlls');
   assert.equal(calls[0].options.windowsHide, true, 'no window');
