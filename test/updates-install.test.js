@@ -138,3 +138,46 @@ test('a spawn that throws is a refusal naming the file, not a quit that dies', a
     /could not be started \(EACCES\)/,
   );
 });
+
+/**
+ * The drill, and the boundary it holds.
+ *
+ * The end-to-end path is proven against a loopback server serving a fixture: the feed is read, the
+ * file is fetched, hashed, and a tampered copy is refused and deleted. No installer runs - the real
+ * one is the owner's to run, and this tree is not allowed to install anything on their machine.
+ */
+
+const DRILL = new URL('../scripts/update-drill.mjs', import.meta.url);
+
+test('the drill prints its four lines and refuses to install anything', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const run = promisify(execFile);
+
+  const { stdout } = await run(process.execPath, [DRILL.pathname.slice(1)], { windowsHide: true });
+
+  assert.match(stdout, /^check: 0\.2\.1 -> 9\.9\.9$/m);
+  assert.match(stdout, /^download: \d+ bytes, sha512 ok$/m);
+  assert.match(stdout, /^verify: ok, reused the file already there$/m);
+  assert.match(stdout, /^refuse: sha512 .*, got .* - deleted$/m);
+  assert.match(stdout, /^install: not run - the real-installer drill is the owner's$/m);
+
+  await assert.rejects(
+    run(process.execPath, [DRILL.pathname.slice(1), '--install'], { windowsHide: true }),
+    (error) => {
+      assert.match(error.stderr, /never runs an installer/);
+      assert.equal(error.code, 2);
+
+      return true;
+    },
+  );
+});
+
+test('the drill reaches nothing but loopback', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { pathToFileURL } = await import('node:url');
+  const text = await readFile(pathToFileURL(DRILL.pathname.slice(1)), 'utf8');
+
+  assert.match(text, /listen\(0, '127\.0\.0\.1'/);
+  assert.doesNotMatch(text, /github\.com/, 'the drill never reaches the real feed');
+});

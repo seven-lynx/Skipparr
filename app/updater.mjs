@@ -205,8 +205,22 @@ const GET_BYTES = async (url) => {
   return { status: response.status, body };
 };
 
-/** A base URL and the asset's own name: where the installer a feed names is downloaded from. */
-export const DOWNLOAD = 'https://github.com/seven-lynx/skipparr/releases/download';
+/**
+ * Where a feed's file name becomes a URL: the latest release's download folder, beside the feed.
+ *
+ * The installer named in `latest.yml` sits beside it, so its address is that document's folder plus
+ * the name in it. One base, derived from the feed that was actually read, rather than a second
+ * address that could promise a file somebody else serves.
+ */
+export const DOWNLOAD = 'https://github.com/seven-lynx/skipparr/releases/latest/download';
+
+/** The absolute address of one asset, beside the feed that named it. */
+export function assetUrl(asset, feed = FEED) {
+  const base =
+    typeof feed === 'string' && feed.includes('/') ? feed.slice(0, feed.lastIndexOf('/') + 1) : `${DOWNLOAD}/`;
+
+  return `${base}${asset.url}`;
+}
 
 /**
  * The installer, fetched, measured and kept only if it is the file the feed promised.
@@ -226,7 +240,7 @@ export const DOWNLOAD = 'https://github.com/seven-lynx/skipparr/releases/downloa
  * `get` and `into` are arguments, so the suite drives every refusal with a few bytes and a temp
  * folder: nothing here reaches GitHub, and no test writes where a real install lives.
  */
-export async function downloadAsset({ asset, into, get = GET_BYTES, write = writeFile, move = rename } = {}) {
+export async function downloadAsset({ asset, into, feed = FEED, get = GET_BYTES, write = writeFile, move = rename } = {}) {
   const url = asset?.url;
   if (typeof url !== 'string' || url === '' || basename(url) !== url) {
     throw new UpdaterError('download', `was given no file name to save (${url})`);
@@ -280,7 +294,7 @@ export async function downloadAsset({ asset, into, get = GET_BYTES, write = writ
 
   let response;
   try {
-    response = await get(asset.url);
+    response = await get(assetUrl(asset, feed));
   } catch (error) {
     throw new UpdaterError(`download ${url}`, `could not be reached (${error.code ?? error.message})`);
   }
