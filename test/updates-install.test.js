@@ -181,3 +181,49 @@ test('the drill reaches nothing but loopback', async () => {
   assert.match(text, /listen\(0, '127\.0\.0\.1'/);
   assert.doesNotMatch(text, /github\.com/, 'the drill never reaches the real feed');
 });
+
+/**
+ * The rule, as a check over the tree: nothing under `app/` starts an executable it was not given.
+ *
+ * `installUpdate` was written for electron-updater's `quitAndInstall` and is called by no launch; the
+ * path this slice adds runs a file only through `runInstaller`. So the two spawns a shipped launch can
+ * take are the service supervisor's own binary - resolved from the pin under the vendor tree - and
+ * `runInstaller` in `app/updater.mjs`. Anything else is a second way to execute something, which is
+ * exactly what nobody can review.
+ */
+
+test('no module in app/ spawns a process the update path did not verify', async () => {
+  const { readFile, readdir } = await import('node:fs/promises');
+  const { pathToFileURL } = await import('node:url');
+
+  const APP = new URL('../app/', import.meta.url);
+  const files = await readdir(pathToFileURL(APP.pathname.slice(1)), { recursive: true });
+
+  const spawners = [];
+  for (const file of files) {
+    if (!/\.(mjs|js)$/.test(file)) continue;
+
+    const text = await readFile(new URL(file.split('\\').join('/'), APP), 'utf8');
+    for (const line of text.split(/\r?\n/)) {
+      if (!/\bspawn\w*\s*\(/.test(line)) continue;
+      if (/^\s*(?:\/\/|\*)/.test(line)) continue;
+
+      spawners.push({ file: file.split('\\').join('/'), line: line.trim() });
+    }
+  }
+
+  const offenders = spawners.filter(
+    ({ file, line }) =>
+      // The updater's one spawn takes the path `runInstaller` was handed, and nothing else.
+      !(file === 'updater.mjs' && /spawn\(held\.path, \['\/S'\]/.test(line)) &&
+      // The supervisor starts a pinned binary from the vendor tree.
+      !(file === 'services/job.mjs' && /spawn\(/.test(line)) &&
+      // The supervisor starts the services themselves, from the pinned vendor tree, and nothing else.
+      !(file === 'services/supervisor.mjs' && /^\s*child = spawn\(exe,/.test(line)) &&
+      // And ends one tree with the operating system's own killer, which runs no file of ours.
+      !(file === 'services/supervisor.mjs' && /spawnProcess\('taskkill\.exe'/.test(line)),
+  );
+
+  assert.deepEqual(offenders, [], 'a spawn that is not the pinned service or the verified installer');
+  assert.ok(spawners.length >= 2, 'the tree was read, not skipped');
+});
