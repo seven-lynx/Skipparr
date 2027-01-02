@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import { WEB_PREFERENCES, applyPolicy } from '../app/policy.mjs';
-import { prepareService } from '../app/services/layout.mjs';
+import { prepareService, readConfig } from '../app/services/layout.mjs';
 import { createSupervisor } from '../app/services/supervisor.mjs';
 
 /**
@@ -131,4 +131,20 @@ test('a start that finds the old file switches the browser off in it and on the 
     call.args.includes('/nobrowser'),
     `the start line carries the build's own nobrowser switch (got ${JSON.stringify(call.args)})`,
   );
+});
+
+test('a start that finds a Forms sign-in turns it off for loopback, and only for loopback', async (t) => {
+  const { base, file } = oldState(t);
+
+  await prepareService({ service: 'radarr', root: base, probe: probeAnswering('free') });
+
+  const values = readConfig(join(base, 'data', 'radarr'));
+  assert.equal(values.AuthenticationMethod, 'Forms', 'the method the user chose is theirs, and stays');
+  assert.equal(
+    values.AuthenticationRequired,
+    'DisabledForLocalAddresses',
+    'the build answers a loopback request without a form, and still asks from anywhere else',
+  );
+  assert.equal(values.BindAddress, '127.0.0.1', 'and the service is still loopback only');
+  assert.match(readFileSync(file, 'utf8'), /\r\n/, 'the endings the service wrote survive the rewrite');
 });

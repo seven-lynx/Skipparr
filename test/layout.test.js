@@ -130,6 +130,34 @@ test('the browser switch is turned off and every other byte of the file is left 
   assert.match(readFileSync(found.file, 'utf8'), /<InstanceName>A name I chose<\/InstanceName>/, 'a key this module has never heard of is still there');
 });
 
+test('a Forms sign-in becomes the loopback exemption, and the method and the bind stay the user\'s', (t) => {
+  const base = root(t);
+  const dir = dataDir(base, 'radarr');
+  seedConfig({ dir, port: 7878 });
+
+  const theirs = [
+    '<Config>',
+    '  <BindAddress>127.0.0.1</BindAddress>',
+    '  <LaunchBrowser>False</LaunchBrowser>',
+    '  <AuthenticationMethod>Forms</AuthenticationMethod>',
+    '  <AuthenticationRequired>Enabled</AuthenticationRequired>',
+    '</Config>',
+    '',
+  ].join('\n');
+  writeFileSync(join(dir, 'config.xml'), theirs, 'utf8');
+
+  assert.equal(keepBrowserOff(join(dir, 'config.xml')).rewritten, true);
+
+  const after = readFileSync(join(dir, 'config.xml'), 'utf8');
+  assert.equal(
+    after,
+    theirs.replace('<AuthenticationRequired>Enabled</AuthenticationRequired>', '<AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired>'),
+    'one element changed, and it is the one that ends the sign-in page',
+  );
+  assert.match(after, /<AuthenticationMethod>Forms<\/AuthenticationMethod>/, 'the method governs everything that is not loopback and stays');
+  assert.match(after, /<BindAddress>127\.0\.0\.1<\/BindAddress>/, 'and the service is still loopback only');
+});
+
 test('a file whose switch is already off, or absent, is not written at all', (t) => {
   const base = root(t);
   const dir = dataDir(base, 'radarr');
