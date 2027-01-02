@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { basename, join } from 'node:path';
 
 /**
  * Whether this build is behind the feed it updates from.
@@ -178,6 +180,117 @@ const GET = async (url) => {
   const response = await fetch(url);
   return { status: response.status, text: await response.text() };
 };
+
+/** The other real call: a status and the body as bytes, which is what an installer is. */
+const GET_BYTES = async (url) => {
+  const response = await fetch(url);
+  const body = Buffer.from(await response.arrayBuffer());
+  return { status: response.status, body };
+};
+
+/** A base URL and the asset's own name: where the installer a feed names is downloaded from. */
+export const DOWNLOAD = 'https://github.com/seven-lynx/skipparr/releases/download';
+
+/**
+ * The installer, fetched, measured and kept only if it is the file the feed promised.
+ *
+ * This is the one file this product executes that it did not build itself, so the two facts
+ * `latest.yml` carries are checked against what actually landed: the length, and the sha512 of the
+ * bytes. A mismatch removes the file before anything else in the app is allowed to know its path - a
+ * truncated download or a captive portal's HTML page is not something to offer a person, and a
+ * half-written installer left on disk would be run by the next launch only if it had already
+ * passed this, which it has not.
+ *
+ * The write is to a `.part` name and the rename is the success: a download interrupted by a crash
+ * leaves a `.part` that the next attempt overwrites, never a file with the asset's name that was
+ * never checked. A file already there whose bytes verify is not fetched a second time, which is what
+ * makes a relaunch after a failed install cheap rather than another 434 MB.
+ *
+ * `get` and `into` are arguments, so the suite drives every refusal with a few bytes and a temp
+ * folder: nothing here reaches GitHub, and no test writes where a real install lives.
+ */
+export async function downloadAsset({ asset, into, get = GET_BYTES, write = writeFile, move = rename } = {}) {
+  const url = asset?.url;
+  if (typeof url !== 'string' || url === '' || basename(url) !== url) {
+    throw new UpdaterError('download', `was given no file name to save (${url})`);
+  }
+  if (!Number.isInteger(asset?.size) || asset.size <= 0) {
+    throw new UpdaterError('download', `was given no size to check (${asset?.size})`);
+  }
+  if (typeof asset?.sha512 !== 'string' || asset.sha512 === '') {
+    throw new UpdaterError('download', 'was given no sha512 to check');
+  }
+  if (typeof into !== 'string' || into === '') {
+    throw new UpdaterError('download', 'was given nowhere to save the file');
+  }
+
+  const path = join(into, url);
+  const part = `${path}.part`;
+
+  const keep = async (bytes) => {
+    const size = bytes.length;
+    const sha512 = createHash('sha512').update(bytes).digest('base64');
+
+    if (size !== asset.size) {
+      throw new UpdaterError(`download ${url}`, `size ${asset.size}, got ${size}`);
+    }
+    if (sha512 !== asset.sha512) {
+      throw new UpdaterError(`download ${url}`, `sha512 ${asset.sha512}, got ${sha512}`);
+    }
+
+    try {
+      await write(part, bytes);
+      await move(part, path);
+    } catch (error) {
+      throw new UpdaterError(`download ${url}`, `could not be written to ${into} (${error.code ?? error.message})`);
+    }
+    return { path, size, sha512, reused: false };
+  };
+
+  // A file this download left before is worth one read: if it still verifies, the answer is free.
+  if (existsSync(path)) {
+    const kept = await readFile(path);
+    const size = kept.length;
+    const sha512 = createHash('sha512').update(kept).digest('base64');
+    if (size === asset.size && sha512 === asset.sha512) return { path, size, sha512, reused: true };
+  }
+
+  try {
+    await mkdir(into, { recursive: true });
+  } catch (error) {
+    throw new UpdaterError('download', `could not be written to ${into} (${error.code ?? error.message})`);
+  }
+
+  let response;
+  try {
+    response = await get(asset.url);
+  } catch (error) {
+    throw new UpdaterError(`download ${url}`, `could not be reached (${error.code ?? error.message})`);
+  }
+
+  if (!response || typeof response !== 'object' || typeof response.status !== 'number') {
+    throw new UpdaterError(`download ${url}`, 'answered nothing this product can read');
+  }
+  if (response.status !== 200) {
+    throw new UpdaterError(`download ${url}`, `answered ${response.status}`);
+  }
+
+  const body = response.body === undefined || response.body === null ? null : Buffer.from(response.body);
+  if (body === null) {
+    throw new UpdaterError(`download ${url}`, 'answered nothing this product can read');
+  }
+  if (body.length === 0) {
+    throw new UpdaterError(`download ${url}`, 'was empty');
+  }
+
+  try {
+    return await keep(body);
+  } catch (error) {
+    await rm(part, { force: true });
+    await rm(path, { force: true });
+    throw error;
+  }
+}
 
 /**
  * The feed, read and compared to this build's version. Nothing is downloaded by doing this.

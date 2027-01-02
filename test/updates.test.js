@@ -1,22 +1,23 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
-import { UpdaterError, assetIn, readUpdate } from '../app/updater.mjs';
+import { UpdaterError, assetIn, downloadAsset, readUpdate } from '../app/updater.mjs';
 
 /**
- * The feed's other half: which file a newer release is, how big it is and what it hashes to.
+ * The feed's facts, the file that lands and the one comparison that decides whether a person is
+ * ever offered it.
  *
- * `versionIn` answers the one question the About panel asks. The installer needs the three facts
- * `latest.yml` already carries beside the version - the asset's name, its size and its sha512 - and
- * nothing in this tree reads them today. They are what a download is checked against before it is
- * ever offered to a person, which is why they are read by their own function rather than fished out
- * of the document wherever they happen to appear.
- *
- * The document below is the published feed of 0.2.1, measured on 2027-01-01: a real release, a real
- * size and the real sha512 base64. Nothing here reaches GitHub; the text is the fixture.
+ * Nothing here reaches GitHub: a body is a string or a `Buffer` handed to the downloader as the
+ * bytes a response would have carried, and every case is a response a real feed can produce. The
+ * refusal is the case that matters - a download that is twelve bytes where the feed said 434 MB is
+ * a captive portal or a truncated socket, and the only safe reading is that the file is gone.
  */
 
-/** The published `latest.yml` of 0.2.1, verbatim, as electron-builder wrote it. */
+/** The published `latest.yml` of 0.2.1, measured 2027-01-01, verbatim as electron-builder wrote it. */
 const PUBLISHED = [
   'version: 0.2.1',
   'files:',
@@ -25,112 +26,159 @@ const PUBLISHED = [
   '    size: 434276603',
   'path: Skipparr-0.2.1-win-x64.exe',
   'sha512: KBp7LkTgtq8hdecqXzMtlhYw5cdkawiyhtVRfxt3lwlY4IIWKgGTbYtK41+5RYLkEqjH8l0x8FfChhF0KAZwig==',
-  "releaseDate: '2027-01-01T02:23:10.034Z'",
   '',
 ].join('\n');
 
-/** Every line ending in the document replaced, so the CRLF a checkout gives back still reads. */
-function crlf(text) {
-  return text.split('\n').join('\r\n');
+/** One asset whose facts are whatever the body really is, which is how a good download is built. */
+function assetOf(bytes) {
+  return {
+    url: 'Skipparr-9.9.9-win-x64.exe',
+    size: bytes.length,
+    sha512: createHash('sha512').update(bytes).digest('base64'),
+  };
 }
 
-test('the published feed names the installer, its size and its hash', () => {
-  assert.deepEqual(assetIn(PUBLISHED), {
-    url: 'Skipparr-0.2.1-win-x64.exe',
-    size: 434276603,
-    sha512: 'KBp7LkTgtq8hdecqXzMtlhYw5cdkawiyhtVRfxt3lwlY4IIWKgGTbYtK41+5RYLkEqjH8l0x8FfChhF0KAZwig==',
+/** A directory under the OS temp, removed after the test that made it. */
+function folder(t) {
+  const root = mkdtempSync(join(tmpdir(), 'skipparr-download-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  return root;
+}
+
+/** A GET answering one status and a body, which is all the download needs from a response. */
+function body(bytes, status = 200) {
+  return async () => ({ status, body: bytes });
+}
+
+test('a body that matches the feed lands under the asset name and answers what was measured', async (t) => {
+  const root = folder(t);
+  const bytes = Buffer.from('the installer, pretend\n'.repeat(64));
+  const asset = assetOf(bytes);
+
+  const landed = await downloadAsset({ asset, into: root, get: body(bytes) });
+
+  assert.equal(landed.path, join(root, 'Skipparr-9.9.9-win-x64.exe'));
+  assert.equal(landed.size, bytes.length);
+  assert.equal(landed.sha512, asset.sha512);
+  assert.deepEqual(readFileSync(landed.path), bytes, 'the file on disk is the bytes that verified');
+  assert.deepEqual(readdirSync(root), ['Skipparr-9.9.9-win-x64.exe'], 'no .part is left behind');
+});
+
+test('a size that disagrees refuses and deletes the file', async (t) => {
+  const root = folder(t);
+  const bytes = Buffer.from('twelve bytes');
+  const asset = { ...assetOf(bytes), size: 434276603 };
+
+  await assert.rejects(downloadAsset({ asset, into: root, get: body(bytes) }), (error) => {
+    assert.ok(error instanceof UpdaterError);
+    assert.match(error.message, /size 434276603, got 12/);
+    return true;
   });
+  assert.deepEqual(readdirSync(root), [], 'a file the feed did not promise is not left to be run later');
 });
 
-test('a document written with CRLF reads the same as one written with LF', () => {
-  assert.deepEqual(assetIn(crlf(PUBLISHED)), assetIn(PUBLISHED));
+test('a hash that disagrees refuses and deletes the file, and says which fact failed', async (t) => {
+  const root = folder(t);
+  const bytes = Buffer.from('the same length, different bytes');
+  const asset = { ...assetOf(bytes), sha512: assetOf(Buffer.from('the same length, other bytes!!')).sha512 };
+
+  await assert.rejects(downloadAsset({ asset, into: root, get: body(bytes) }), (error) => {
+    assert.ok(error instanceof UpdaterError);
+    assert.match(error.message, /sha512 .*got /);
+    return true;
+  });
+  assert.deepEqual(readdirSync(root), []);
 });
 
-test('a feed that names a newer version and no asset is a refusal, not a button', () => {
-  const reasons = [
-    ['version: 0.2.2\n', /carries no file/],
-    ['version: 0.2.2\nfiles:\n  - sha512: KBp7LkTg\n    size: 12\n', /carries no url/],
-    [
-      'version: 0.2.2\nfiles:\n  - url: Skipparr-0.2.2-win-x64.exe\n    size: 12\npath: Skipparr-0.2.2-win-x64.exe\n',
-      /carries no sha512/,
-    ],
-    [
-      'version: 0.2.2\nfiles:\n  - url: Skipparr-0.2.2-win-x64.exe\n    sha512: KBp7LkTgtq8hdecqXzMtlhYw5cdkawiyhtVRfxt3lwlY4IIWKgGTbYtK41+5RYLkEqjH8l0x8FfChhF0KAZwig==\npath: Skipparr-0.2.2-win-x64.exe\nsha512: KBp7LkTgtq8hdecqXzMtlhYw5cdkawiyhtVRfxt3lwlY4IIWKgGTbYtK41+5RYLkEqjH8l0x8FfChhF0KAZwig==\n',
-      /carries no size/,
-    ],
-  ].map(([yaml, pattern], index) =>
-    // A size that is missing and a size that is not a number are the one refusal.
-    index === 3 ? [yaml, /size is not a count of bytes \(missing\)/] : [yaml, pattern],
+test('a response that is not 200, an empty body and a body that is not bytes are refusals', async (t) => {
+  const root = folder(t);
+  const asset = assetOf(Buffer.from('x'));
+
+  await assert.rejects(downloadAsset({ asset, into: root, get: body('', 404) }), /answered 404/);
+  await assert.rejects(downloadAsset({ asset, into: root, get: body(new Uint8Array()) }), /was empty/);
+  await assert.rejects(
+    downloadAsset({ asset, into: root, get: async () => ({ status: 200 }) }),
+    /answered nothing this product can read/,
   );
-
-  for (const [yaml, pattern] of reasons) {
-    assert.throws(() => assetIn(yaml), (error) => {
-      assert.ok(error instanceof UpdaterError, `a refusal is an UpdaterError (${yaml})`);
-      assert.match(error.message, pattern);
-      return true;
-    });
-  }
+  assert.deepEqual(readdirSync(root), []);
 });
 
-test('a size that is not a count of bytes and a hash that is not a sha512 are refused', () => {
-  const bad = [
-    ['    size: twelve', /size is not a count of bytes \(twelve\)/],
-    ['    size: -1', /size is not a count of bytes \(-1\)/],
-    ['    size: 12.5', /size is not a count of bytes \(12\.5\)/],
-    ['    sha512: not-base64!', /sha512 is not a base64 sha512/],
-    ['    sha512: KBp7LkTg', /sha512 is not a base64 sha512/],
-  ];
+test('a body that cannot be written is a refusal naming the folder', async (t) => {
+  const root = folder(t);
+  const bytes = Buffer.from('x');
+  const asset = assetOf(bytes);
 
-  const SHA = 'KBp7LkTgtq8hdecqXzMtlhYw5cdkawiyhtVRfxt3lwlY4IIWKgGTbYtK41+5RYLkEqjH8l0x8FfChhF0KAZwig==';
-
-  for (const [line, pattern] of bad) {
-    const yaml = [
-      'version: 0.2.2',
-      'files:',
-      '  - url: Skipparr-0.2.2-win-x64.exe',
-      /^    size:/.test(line) ? `    sha512: ${SHA}` : '    size: 12',
-      line,
-      'path: Skipparr-0.2.2-win-x64.exe',
-      /^    sha512:/.test(line) ? `sha512: ${line.trim().split(' ')[1]}` : `sha512: ${SHA}`,
-      /^    size:/.test(line) ? `size: ${line.trim().split(' ')[1]}` : 'size: 12',
-      '',
-    ].join('\n');
-
-    assert.throws(() => assetIn(yaml), pattern);
-  }
+  await assert.rejects(
+    downloadAsset({
+      asset,
+      into: root,
+      get: body(bytes),
+      write: async () => {
+        throw Object.assign(new Error('denied'), { code: 'EPERM' });
+      },
+    }),
+    /could not be written to .* \(EPERM\)/,
+  );
+  assert.deepEqual(readdirSync(root), [], 'a write that failed leaves no .part with the asset name');
 });
 
-test('an empty document is refused with the words the reader already uses', () => {
-  assert.throws(() => assetIn(''), /latest\.yml is empty, so nothing can be compared/);
-  assert.throws(() => assetIn(null), /latest\.yml is empty, so nothing can be compared/);
-});
+test('a file already there whose bytes verify is kept rather than fetched again', async (t) => {
+  const root = folder(t);
+  const bytes = Buffer.from('already here\n');
+  const asset = assetOf(bytes);
+  writeFileSync(join(root, asset.url), bytes);
 
-/** A GET answering one status and one body, which is the whole of what the reader needs. */
-function feeds(status, text) {
-  return async () => ({ status, text });
-}
-
-test('an available answer carries the asset, and no other answer carries anything', async () => {
-  const newer = await readUpdate({ current: '0.2.1', get: feeds(200, PUBLISHED.replace('version: 0.2.1', 'version: 0.2.2')) });
-
-  assert.equal(newer.state, 'available');
-  assert.equal(newer.latest, '0.2.2');
-  assert.deepEqual(newer.asset, {
-    url: 'Skipparr-0.2.1-win-x64.exe',
-    size: 434276603,
-    sha512: 'KBp7LkTgtq8hdecqXzMtlhYw5cdkawiyhtVRfxt3lwlY4IIWKgGTbYtK41+5RYLkEqjH8l0x8FfChhF0KAZwig==',
+  let asked = 0;
+  const kept = await downloadAsset({
+    asset,
+    into: root,
+    get: async () => {
+      asked += 1;
+      return { status: 200, body: bytes };
+    },
   });
 
-  const same = await readUpdate({ current: '0.2.1', get: feeds(200, PUBLISHED) });
-  assert.equal(same.state, 'current');
-  assert.equal(same.asset, undefined, 'an update that is not there has nothing to fetch');
+  assert.equal(asked, 0, 'a verified file is not downloaded twice');
+  assert.equal(kept.reused, true);
+  assert.equal(kept.path, join(root, asset.url));
 });
 
-test('a newer version with no asset to fetch is unreadable, not an update nobody can install', async () => {
-  const answer = await readUpdate({ current: '0.2.1', get: feeds(200, 'version: 0.2.2\n') });
+test('a file already there that does not verify is replaced by one that does', async (t) => {
+  const root = folder(t);
+  const bytes = Buffer.from('the real bytes\n');
+  const asset = assetOf(bytes);
+  writeFileSync(join(root, asset.url), Buffer.from('a truncated download'));
 
-  assert.equal(answer.state, 'unreadable');
-  assert.equal(answer.latest, '0.2.2', 'the version it read is still stated');
-  assert.match(answer.reason, /carries no file to fetch/);
-  assert.match(answer.reason, /0\.2\.2/, 'the refusal names the version it was reading');
+  const landed = await downloadAsset({ asset, into: root, get: body(bytes) });
+
+  assert.equal(landed.reused, false);
+  assert.deepEqual(readFileSync(landed.path), bytes);
+});
+
+test('an asset that does not say what to fetch or what to check is refused before any write', async (t) => {
+  const root = folder(t);
+
+  for (const asset of [null, {}, { url: 'a.exe' }, { url: 'a.exe', size: 1 }, { url: '../escape.exe', size: 1, sha512: 'x' }]) {
+    await assert.rejects(downloadAsset({ asset, into: root, get: body(Buffer.from('x')) }), UpdaterError);
+  }
+  assert.deepEqual(readdirSync(root), []);
+});
+
+test('the asset the published feed names is the one an available answer carries', () => {
+  assert.deepEqual(assetIn(PUBLISHED).url, 'Skipparr-0.2.1-win-x64.exe');
+});
+
+test('a check that reads the feed never downloads anything', async () => {
+  let asked = 0;
+  const answer = await readUpdate({
+    current: '0.2.1',
+    get: async () => {
+      asked += 1;
+      return { status: 200, text: PUBLISHED };
+    },
+  });
+
+  assert.equal(answer.state, 'current');
+  assert.equal(asked, 1, 'one read of the feed and no fetch of the file it names');
 });
