@@ -15,6 +15,7 @@ import {
   movedChangelog,
   namedVersion,
   packagedGate,
+  readOrNull,
   releaseNotes,
   releasedList,
   runRelease,
@@ -462,6 +463,81 @@ test('the pin and the notices move together, because a release cannot name one w
   assert.ok(h.handed.commit.files.includes(NOTICES), 'and the commit carries them, or main goes red as it did');
 });
 
+/**
+ * The release script's own text, so a test can read the shape of a function rather than run it.
+ *
+ * The race CodeQL reports (`js/file-system-race`) is check-then-use: `existsSync(p)` and then a
+ * read or a write of `p`, with a window in between that nobody can close by being careful. It is
+ * not reachable through the fakes this file hands `runRelease`, so the shape is what is checked -
+ * the same way `test/workflow.test.js` reads the job it cannot run.
+ */
+function source() {
+  return readFileSync(new URL('../scripts/release.mjs', import.meta.url), 'utf8');
+}
+
+/**
+ * One function's body: from the line it starts on to the first line that closes it at its own
+ * indentation, searched past the parameter list so a destructured `}` is not mistaken for the end.
+ */
+function bodyOf(name) {
+  // A file checked out on Windows carries CRLF, so every boundary here matches the line ending
+  // the file actually has rather than the one the editor showed.
+  const text = source().replace(/\r\n/g, '\n');
+  const open = text.search(new RegExp(`^(?:export )?(?:async )?function ${name}\\(`, 'm'));
+  assert.notEqual(open, -1, `${name} is still a function in scripts/release.mjs`);
+  const before = text.slice(0, open);
+  const lineStart = before.lastIndexOf('\n') + 1;
+  const previous = Math.max(lineStart, before.lastIndexOf('};\n') + 2);
+  const start = text.slice(lineStart, open).trim() === '' ? lineStart : previous;
+  const indent = text.slice(start, start + 1) === ' ' ? ' ' : '';
+  const end = text.indexOf(`\n${indent}}`, text.indexOf(') {', open) + 2);
+  assert.notEqual(end, -1, `${name} is closed at the indentation it opened at`);
+
+  return text.slice(start, end);
+}
+
+test('no function in the release script checks a path and then uses it', () => {
+  const checked = /\b(existsSync|statSync|lstatSync|accessSync)\s*\(\s*([^)]+?)\s*\)/g;
+  const uses = /\b(readFileSync|writeFileSync|rmSync|appendFileSync|openSync|renameSync)\s*\(\s*([^,)]+)/g;
+  const offenders = [];
+
+  for (const [, where] of source().matchAll(/^(?:export )?(?:async )?function ([\w$]+)\(/gm)) {
+    const body = bodyOf(where);
+    const checks = [...body.matchAll(checked)].map((match) => match[2]);
+    if (checks.length === 0) continue;
+    const touched = [...body.matchAll(uses)].map((match) => match[2]);
+    for (const name of touched) {
+      if (checks.some((guard) => guard === name)) offenders.push(`${where}: ${name}`);
+    }
+  }
+
+  assert.deepEqual(
+    offenders,
+    [],
+    'a check on a path followed by a use of the same path is the window CodeQL reports; read it and catch ENOENT',
+  );
+});
+
+test('a file that is not there yet reads as absent, rather than stopping the release', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'skipparr-optional-'));
+  try {
+    assert.equal(readOrNull(join(directory, 'CHANGELOG.md')), null, 'the file to be created reads as nothing yet');
+    writeFileSync(join(directory, 'CHANGELOG.md'), '# Changelog\n', 'utf8');
+    assert.equal(
+      readOrNull(join(directory, 'CHANGELOG.md')).toString('utf8'),
+      '# Changelog\n',
+      'and one that is there reads as its bytes',
+    );
+    assert.throws(
+      () => readOrNull(directory),
+      (error) => error.code === 'EISDIR',
+      "a directory read as a file is the run's failure, not a missing file",
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('a refusal leaves the notices it found, rather than deleting or half-writing them', async (t) => {
   const h = harness(t, { refuse: 'assemble' });
   writeFileSync(join(h.root, NOTICES), 'before\n', 'utf8');
@@ -527,11 +603,33 @@ test('a gate that exits non-zero keeps the line it printed, whichever stream car
   assert.match(proven.stdout, /no answer/);
 });
 
-test('a build that produced no executable is refused before anything is spawned', async () => {
+test('a build that produced no executable is named as that, not as a reason the spawn failed', async () => {
+  const missing = Object.assign(new Error('spawn Skipparr.exe ENOENT'), { code: 'ENOENT' });
+
   await assert.rejects(
-    packagedGate({ run: () => assert.fail('nothing may be spawned') })({ exe: join(tmpdir(), 'nope', 'Skipparr.exe') }),
+    packagedGate({
+      run: () => {
+        throw missing;
+      },
+    })({ exe: join(tmpdir(), 'nope', 'Skipparr.exe') }),
     /gate the build produced no .*Skipparr\.exe/,
   );
+});
+
+test("an executable that is not there is refused when the spawn says so, without a look first", async () => {
+  const missing = Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' });
+  let asked = 0;
+
+  await assert.rejects(
+    packagedGate({
+      run: () => {
+        asked += 1;
+        throw missing;
+      },
+    })({ exe: join(tmpdir(), 'skipparr-never-built', 'Skipparr.exe') }),
+    (error) => error.where === 'gate' && /there is no application to prove/.test(error.message),
+  );
+  assert.equal(asked, 1, 'one attempt, and the absent file answered by the attempt itself');
 });
 
 test('a gate with no executable named is refused rather than spawned', async () => {
