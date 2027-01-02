@@ -21,15 +21,22 @@ import { aboutMarkup } from '../app/renderer/about.js';
  * rather than offer a button that fails.
  */
 
-/** A `latest.yml` as electron-builder writes it beside an installed release. */
+/**
+ * A `latest.yml` as electron-builder writes it beside an installed release.
+ *
+ * The `sha512` is base64 of 64 bytes because that is what the writer puts there and what the
+ * reader now checks a download against: a document carrying a short string is a document this
+ * product refuses to fetch from, which is the point of the check rather than an accident of the
+ * fixture.
+ */
 const YAML = [
   'version: 0.1.0',
   'files:',
   '  - url: Skipparr-0.1.0-win-x64.exe',
-  '    sha512: abcdef',
+  '    sha512: KBp7LkTgtq8hdecqXzMtlhYw5cdkawiyhtVRfxt3lwlY4IIWKgGTbYtK41+5RYLkEqjH8l0x8FfChhF0KAZwig==',
   '    size: 433485495',
   'path: Skipparr-0.1.0-win-x64.exe',
-  'sha512: abcdef',
+  'sha512: KBp7LkTgtq8hdecqXzMtlhYw5cdkawiyhtVRfxt3lwlY4IIWKgGTbYtK41+5RYLkEqjH8l0x8FfChhF0KAZwig==',
   "releaseDate: '2026-12-20T00:00:00.000Z'",
   '',
 ].join('\n');
