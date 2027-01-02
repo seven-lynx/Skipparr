@@ -69,19 +69,23 @@ export function compareVersions(a, b) {
       throw new UpdaterError('version', `is not a dotted version (${value})`);
     }
 
-    // The split has to name the separator it keeps apart. `[.-]` inside a character class is a
-    // range from `.` to `-`, which is empty - so the split answered one number, the leading
-    // digits, and every comparison was between 9 and 45: `9.9.9` read as older than `45.8.3`,
-    // and a build whose version started with a smaller major kept refusing an update forever.
-    return value.split('.').slice(0, 3).map(Number);
+    // Three numbers, and each one has to be a number. The split used to be `/[.-]/`, which inside a
+    // character class is the range `.` to `-` and therefore kept nothing apart, and it was compared
+    // as text: `'9' > '45'` is true, so `9.9.9` read as newer than `45.8.3` and `0.2.9` as newer
+    // than `0.2.10`. Both directions of that are a build that never updates or never stops.
+    const parts = value.split('.').slice(0, 3).map((part) => (part === '' ? Number.NaN : Number(part)));
+    if (parts.length !== 3 || parts.some((part) => !Number.isInteger(part))) {
+      throw new UpdaterError('version', `has a part that is not a number (${value})`);
+    }
+
+    return parts;
   };
 
   const [left, right] = [parts(a), parts(b)];
 
   // A difference of zero is the same version, and the sign of any other difference is the order.
-  // The order is taken from that sign rather than from a comparison operator between the two parts:
-  // a multi-digit pair compared with `>` answered the wrong way on the machine this was read on
-  // (2027-01-01), and the first part of these versions is a major number.
+  // The sign is used rather than a comparison operator so the answer is spelled once, with numbers
+  // on both sides, which is the thing the string comparison got wrong.
   for (let index = 0; index < 3; index++) {
     const difference = left[index] - right[index];
 
