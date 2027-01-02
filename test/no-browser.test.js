@@ -62,7 +62,7 @@ const OLD_STATE = [
   '',
 ].join('\r\n');
 
-/** The directory a service reads, holding the file an upgrade found there. */
+/** The directory a service reads, holding the file an upgrade found there, under a root a test owns. */
 function oldState(t, service = 'radarr', port = 7878) {
   const base = root(t);
   const dir = join(base, 'data', service);
@@ -97,13 +97,18 @@ function spawnSpy() {
   return { calls, spawn };
 }
 
-test('a start that finds the old file leaves the browser switch on and the service free to open one', async (t) => {
-  const { base, file } = oldState(t);
+test('a start that finds the old file switches the browser off in it and on the start line', async (t) => {
+  const found = root(t);
+  const base = join(found, 'data', 'radarr');
+  mkdirSync(base, { recursive: true });
+  const file = join(base, 'config.xml');
+  writeFileSync(file, OLD_STATE, 'utf8');
 
-  const prepared = await prepareService({ service: 'radarr', root: base, probe: probeAnswering('free') });
+  const prepared = await prepareService({ service: 'radarr', root: found, probe: probeAnswering('free') });
 
   const onDisk = readFileSync(file, 'utf8');
-  assert.match(onDisk, /<LaunchBrowser>True<\/LaunchBrowser>/, 'the file an earlier version wrote is untouched');
+  assert.match(onDisk, /<LaunchBrowser>False<\/LaunchBrowser>/, 'the switch the old file carried is off');
+  assert.match(onDisk, /<InstanceName>Radarr<\/InstanceName>/, 'and the rest of the file is the file it was');
   assert.equal(prepared.created, false, 'nothing was seeded: the file was already there');
 
   const { calls, spawn } = spawnSpy();

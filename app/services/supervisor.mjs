@@ -52,6 +52,22 @@ export function dataArgument(dir) {
   return `/data=${dir}`;
 }
 
+/**
+ * The argument that stops a Servarr service launching the desktop's browser, and why both it and
+ * the key are passed.
+ *
+ * The same switch table in `docs/plan.md` reads `nobrowser` beside `data`: the service opens the
+ * default browser on its own page at startup, and a bundled service does that on a desktop whose
+ * owner installed Skipparr to stop using a browser for exactly this. The `config.xml` says
+ * `LaunchBrowser=False` as well, because the two are read at different points - the file is what
+ * a later restart reads and what the service's own settings page shows, the switch is what this
+ * start cannot get wrong even on a file the layout could not rewrite. FlareSolverr has no such
+ * switch: it is a proxy with no page to open.
+ */
+export function browserArgument(service) {
+  return NO_DATA_ARGUMENT.has(service) ? [] : ['/nobrowser'];
+}
+
 /** `setTimeout` as a seam: a test hands its own, so a deadline becomes an argument too. */
 const SLEEP = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -251,7 +267,7 @@ export function createSupervisor({
 
     try {
       const immediate = NO_DATA_ARGUMENT.has(service);
-      child = spawn(exe, immediate ? [...args] : [...args, dataArgument(dir)], {
+      child = spawn(exe, immediate ? [...args, ...browserArgument(service)] : [...args, dataArgument(dir), ...browserArgument(service)], {
         cwd: immediate ? dir : dirname(exe),
         windowsHide: true,
         // A pipe on stdin, never `ignore`: the helper reads it to notice a hard-killed shell.

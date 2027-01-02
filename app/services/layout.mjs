@@ -16,8 +16,14 @@ import { join } from 'node:path';
  * to true with a six-hour check - a bundled service would replace itself out from under the pin.
  * `UpdateAutomatically=False` is the installed lever that keeps that schedule off.
  *
- * An existing `config.xml` is read and handed back, never rewritten: it may carry a user's own
- * edit, and a second start that overwrote it would be the product deciding it knows better.
+ * An existing `config.xml` is read and handed back, and one key in it is the exception. It may
+ * carry a user's own edit, and a second start that overwrote it would be the product deciding it
+ * knows better - but `LaunchBrowser` is not a preference this product can honour. A service that
+ * opens the desktop's default browser puts Skipparr's own service in a Firefox tab, which is the
+ * thing this application exists to replace, and a start cannot ask first: the tab is already
+ * open by the time anyone could. So `LaunchBrowser` True is set to False in place, every other
+ * byte of the file untouched, and the header says so rather than leaving it to a reader of the
+ * diff. It is the only key this module ever writes into a file it did not write.
  */
 
 /** The three services this product owns, and the only names a path may be built from. */
@@ -31,6 +37,9 @@ const INSTALL_ROOTS = ['ProgramData', 'APPDATA', 'LOCALAPPDATA'];
 
 /** Loopback, never `*`: nothing here is meant to answer from another machine. */
 const BIND = '127.0.0.1';
+
+/** The one key of an existing file that is the product's, never the user's. */
+const INVARIANT = 'LaunchBrowser';
 
 /** Written in this order, which is the order the pinned build's own first `config.xml` uses. */
 const SEEDED = [
@@ -120,6 +129,55 @@ export function readConfig(dir) {
   }
 
   return values;
+}
+
+/**
+ * The file as it is on disk, with every run of line endings kept: a rewrite of one key must not
+ * turn a file the service wrote into a file with different endings everywhere.
+ *
+ * A `config.xml` is the service's own document, written on Windows with `\r\n` and read back
+ * here byte for byte. Rewriting it through a parsed value would reorder nothing but would
+ * normalize what the service wrote, and the next diff of a user's file would be every line.
+ */
+function readText(file) {
+  const bytes = readFileSync(file).toString('utf8');
+
+  return bytes.charCodeAt(0) === 0xfeff ? bytes.slice(1) : bytes;
+}
+
+/**
+ * The same document with the browser switch off, and nothing else changed.
+ *
+ * One element, replaced in place. The file's endings, spacing, ordering and any key this module
+ * has never heard of survive because the only thing that is written is the element itself, and a
+ * document that does not carry the element is left as it is: a file this pattern cannot match is
+ * not a file this module may rewrite.
+ */
+export function withoutBrowserLaunch(text) {
+  return text.replace(/(<LaunchBrowser>)([^<]*?)(<\/LaunchBrowser>)/g, (whole, open, value, close) =>
+    value === 'False' ? whole : `${open}False${close}`,
+  );
+}
+
+/**
+ * Makes the browser switch of an existing `config.xml` off, and reports whether it wrote.
+ *
+ * `LaunchBrowser` is the one key the product owns (see the header). A file already saying False,
+ * or one that does not say it at all, is not written at all: an absent key is the build's default
+ * and the start line already carries `nobrowser`, so there is nothing here worth a write.
+ */
+export function keepBrowserOff(file) {
+  const text = readText(file);
+  const changed = withoutBrowserLaunch(text);
+  if (changed === text) return { file, rewritten: false };
+
+  try {
+    writeFileSync(file, changed, 'utf8');
+  } catch (error) {
+    throw new LayoutError('config.xml', `cannot be rewritten (${error.code ?? error.message})`);
+  }
+
+  return { file, rewritten: true };
 }
 
 /**
@@ -329,6 +387,12 @@ export async function prepareService({
   }
 
   const existing = readConfig(dir);
+
+  // The one key of a file this module did not write that is still the product's to set.
+  if (existing !== null && existing[INVARIANT] === 'True') {
+    keepBrowserOff(join(dir, 'config.xml'));
+    existing[INVARIANT] = 'False';
+  }
 
   let remembered = null;
   if (existing !== null) {
