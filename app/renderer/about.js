@@ -22,6 +22,9 @@ import { UNKNOWN, escapeText } from './status.js';
 /** The units a figure is written in, and the ones this product will ever need. */
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
+/** The one control this panel carries, spelled once so the page and a test read the same words. */
+export const CHECK_LABEL = 'Check for updates';
+
 /** What the panel says about the licence: the identifier, and where the bundled programs' are. */
 const LICENCE = 'GPL-3.0-only';
 const LICENCE_NOTE = 'Bundled programs keep their own licences: see THIRD-PARTY-NOTICES.md, shipped beside the app.';
@@ -51,7 +54,16 @@ export function measuredFigure(bytes) {
   return `${shown} ${UNITS[unit]}`;
 }
 
-/** The feed's answer as a label and, when there is one, a sentence under it. */
+/**
+ * The feed's answer as a label and, when there is one, a sentence under it.
+ *
+ * Four answers and one control. `available` names the version it would become and the one this
+ * build is, because "update available" without both leaves a person guessing what they would gain;
+ * `current` says the feed agrees; `cannot` is a portable build's sentence; `unreadable` says what
+ * the read failed with. The control below them is the same check the menu performs - this panel
+ * offers no link, ever, because a product whose promise is that it needs no browser cannot send
+ * anyone to one.
+ */
 function answerFor(update) {
   const state = update?.state;
 
@@ -59,7 +71,7 @@ function answerFor(update) {
     return {
       state,
       label: `update available: ${escapeText(update.latest)}`,
-      note: 'The installer in that release replaces this build.',
+      note: `This build is on ${escapeText(update.current)}, and the installer in that release replaces it.`,
     };
   }
   if (state === 'current') {
@@ -91,7 +103,8 @@ export function aboutMarkup({ version, update, memory } = {}) {
   const lines = [
     `<div class="about" data-update="${answer.state}">`,
     `  <div class="row"><span class="label">Skipparr</span><span class="value">${escapeText(shown)}</span></div>`,
-    `  <div class="row"><span class="label">Updates</span><span class="value">${answer.label}</span></div>`,
+    `  <div class="row"><span class="label">Updates</span><span class="value" data-update-value>${answer.label}</span></div>`,
+    `  <div class="row"><span class="label"></span><button type="button" id="update-check" data-update-check>${CHECK_LABEL}</button> <span class="note" data-update-note></span></div>`,
     `  <div class="row"><span class="label">Memory</span><span class="value" data-memory>${escapeText(measured)}</span></div>`,
     `  <div class="row"><span class="label">Licence</span><span class="value" data-licence>${LICENCE}</span></div>`,
     answer.note === '' ? null : `  <p class="note">${answer.note}</p>`,

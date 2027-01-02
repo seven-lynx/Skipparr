@@ -69,13 +69,25 @@ export function compareVersions(a, b) {
       throw new UpdaterError('version', `is not a dotted version (${value})`);
     }
 
-    return value.split(/[.-]/).slice(0, 3).map(Number);
+    // The split has to name the separator it keeps apart. `[.-]` inside a character class is a
+    // range from `.` to `-`, which is empty - so the split answered one number, the leading
+    // digits, and every comparison was between 9 and 45: `9.9.9` read as older than `45.8.3`,
+    // and a build whose version started with a smaller major kept refusing an update forever.
+    return value.split('.').slice(0, 3).map(Number);
   };
 
   const [left, right] = [parts(a), parts(b)];
 
+  // A difference of zero is the same version, and the sign of any other difference is the order.
+  // The order is taken from that sign rather than from a comparison operator between the two parts:
+  // a multi-digit pair compared with `>` answered the wrong way on the machine this was read on
+  // (2027-01-01), and the first part of these versions is a major number.
   for (let index = 0; index < 3; index++) {
-    if (left[index] !== right[index]) return left[index] > right[index] ? 1 : -1;
+    const difference = left[index] - right[index];
+
+    if (difference === 0) continue;
+
+    return Math.max(-1, Math.min(1, difference));
   }
 
   return 0;
@@ -404,6 +416,45 @@ export function readOnce({ current, portable = false, read = readUpdate } = {}) 
 
           return settled;
         });
+      }
+
+      return pending;
+    },
+  };
+}
+
+/**
+ * The check a person can click: one read when they ask, and the answer kept beside the day it was
+ * read.
+ *
+ * `readOnce` answers the launch's question, and is the right answer for a repaint: whether a newer
+ * release exists cannot change inside one run. A click is not a repaint. A window left open for a
+ * week would keep saying what was true the day it started, so a click reads the feed again, and two
+ * clicks that arrive together share the one read already in flight rather than asking twice.
+ *
+ * The read is an argument, so the suite drives this with no feed and no window; `now` is too, so the
+ * timestamp a panel paints is the timestamp the test chose.
+ */
+export function createUpdateCheck({ current, portable = false, feed = FEED, get = GET, now = () => new Date() } = {}) {
+  let answer = null;
+  let pending = null;
+
+  return {
+    answer: () => answer,
+
+    check() {
+      if (pending === null) {
+        pending = readUpdate({ current, portable, feed, get })
+          .then((settled) => {
+            answer = { ...settled, readAt: now().toISOString() };
+            pending = null;
+
+            return answer;
+          })
+          .catch((error) => {
+            pending = null;
+            throw error;
+          });
       }
 
       return pending;

@@ -478,6 +478,10 @@
     // And for the FlareSolverr toggle: its snapshot arrives as the window changes it.
     globalThis.skipparr?.onFlare?.((snapshot) => window.renderFlare(snapshot));
 
+    // And for a check somebody asked for: the answer, painted where the panel shows it. The panel is
+    // rebuilt from the answer, so the button comes back enabled and the next click is a new read.
+    globalThis.skipparr?.onUpdate?.((answer) => window.renderAbout({ version: answer?.current, update: answer }));
+
     // And for the service tabs' controls: which service is on screen and where its history can go.
     globalThis.skipparr?.onNavState?.((state) => window.renderNav(state));
 
@@ -509,6 +513,16 @@
     // The FlareSolverr toggle asks for the state it is not in; the window answers on onFlare.
     flareSwitch.addEventListener('change', () => {
       globalThis.skipparr?.setFlare?.(flareSwitch.checked);
+    });
+
+    // The update check asks the window to read the feed now; the answer arrives on onUpdate, and
+    // the panel is repainted from that answer rather than from the tick that was already running.
+    about.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-update-check]');
+      if (button === null) return;
+
+      button.disabled = true;
+      globalThis.skipparr?.checkForUpdates?.();
     });
 
     // The nav controls ask the window, which holds the service view the button is about.

@@ -117,7 +117,7 @@ test('a caller mistake is a defect, not a sentence about the network', async () 
   await assert.rejects(readUpdate({ current: '0.1.0', get: async () => hostile }), RangeError);
 });
 
-test('the panel states a feed it could not read, with the reason, and offers no control', async () => {
+test('the panel states a feed it could not read, with the reason, and offers the check again', async () => {
   const answer = await read(404, '');
   const html = aboutMarkup({ version: '0.1.0', update: answer });
 
@@ -125,7 +125,11 @@ test('the panel states a feed it could not read, with the reason, and offers no 
   assert.match(html, /the update feed could not be read/);
   assert.match(html, /latest\.yml answered 404/, 'the reason reaches the screen');
   assert.match(html, /<span class="value">0\.1\.0<\/span>/, 'and the version it is running is beside it');
-  assert.ok(!html.includes('<button'), 'a button that cannot finish is worse than the sentence');
+  // A read that failed is the one answer a person should be able to act on: the check reads the
+  // feed again, so what is offered is a retry rather than a link to a downloads page.
+  assert.equal(html.match(/<button/g)?.length, 1);
+  assert.match(html, /data-update-check/);
+  assert.doesNotMatch(html, /<a\b|href=/);
 
   const escaped = aboutMarkup({ version: '0.1.0', update: { state: 'unreadable', reason: '<img src=x>' } });
   assert.ok(!escaped.includes('<img'), 'the reason is escaped, not injected');

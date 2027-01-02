@@ -106,6 +106,22 @@ contextBridge.exposeInMainWorld('skipparr', {
   setFlare: (enabled) => ipcRenderer.send('skipparr:flare-toggle', enabled === true),
 
   /**
+   * Ask the window to read the release feed now, and hear what it said.
+   *
+   * The request carries nothing: the only update this product fetches is its own, named by its own
+   * feed, so a page with this bridge cannot ask the window to read any other address or save
+   * anything anywhere.
+   */
+  checkForUpdates: () => ipcRenderer.send('skipparr:update-check'),
+
+  /** Hear the answer to a check, and every later one: the state, both versions and the reason. */
+  onUpdate: (handler) => {
+    if (typeof handler !== 'function') return;
+
+    ipcRenderer.on('skipparr:update', (_event, answer) => handler(answer));
+  },
+
+  /**
    * Ask the window to navigate the service on screen: `back`, `forward` or `refresh`.
    *
    * The page cannot reach a service view - it has no webContents - so the action travels to the

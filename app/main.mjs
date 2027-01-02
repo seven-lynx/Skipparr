@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
-import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, FLARE_CHANNEL, FLARE_TOGGLE_CHANNEL, LOG_CHANNEL, LOG_HEIGHT, NAV_CHANNEL, NAV_STATE_CHANNEL, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, WIRING_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
+import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, FLARE_CHANNEL, FLARE_TOGGLE_CHANNEL, LOG_CHANNEL, LOG_HEIGHT, NAV_CHANNEL, NAV_STATE_CHANNEL, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, UPDATE_CHANNEL, UPDATE_CHECK_CHANNEL, WIRING_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
@@ -34,8 +34,7 @@ import { ping as statusPing } from './services/status.mjs';
 import { createSupervisor } from './services/supervisor.mjs';
 import { provisionFromPlan, readWiringBack, syncFlaresolverrProxy } from './services/wiring.mjs';
 import { createTabHost } from './tabs.mjs';
-import { isPortable, readOnce } from './updater.mjs';
-import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
+import { createUpdateCheck, isPortable, readOnce } from './updater.mjs';import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
 
 /**
  * The Electron main process: the one window this product is seen through.
@@ -156,6 +155,33 @@ quitPath.install();
  * than one per repaint.
  */
 let feed = null;
+
+/**
+ * The check a click runs, or `null` until the first one.
+ *
+ * Separate from `feed` on purpose: `feed` is the launch's one read, and this is the reader a person
+ * asked for. Two clicks share one in-flight read through the controller, and a click after an answer
+ * reads again.
+ */
+let updateCheck = null;
+
+/**
+ * How this build replaces itself, asked three times and answered once.
+ *
+ * `isPortable` is about the installer's own file - an NSIS install carries `Uninstall Skipparr.exe`
+ * beside the executable - and a launch reads it for the panel, for a click and for the clock. Asking
+ * the file once keeps the three answers the same, and a read that throws (a directory that cannot be
+ * listed) is the truth "not portable" rather than a launch that cannot update at all.
+ */
+function isBuildPortable() {
+  try {
+    return isPortable(dirname(process.execPath));
+  } catch (error) {
+    console.error(`update: ${error.message}`);
+
+    return false;
+  }
+}
 
 /** Held so a second window is never created, and so `closed` can release the first. */
 let mainWindow = null;
@@ -741,6 +767,34 @@ function showingOurPage() {
 }
 
 /**
+ * The check a click runs: one read now, and the answer pushed to our own page.
+ *
+ * A portable build is decided here too, so the panel keeps painting the same sentence it always
+ * did and the click confirms it without asking the feed. A read that fails is still an answer -
+ * `readUpdate` says `unreadable` and why - and that is what the page paints rather than an
+ * exception nobody catches.
+ */
+async function updateNow(window) {
+  if (updateCheck === null) updateCheck = createUpdateCheck({ current: app.getVersion(), portable: isBuildPortable() });
+
+  let answer;
+  try {
+    answer = await updateCheck.check();
+  } catch (error) {
+    console.error(`update: ${error.message}`);
+
+    return null;
+  }
+
+  if (!window.isDestroyed()) {
+    window.webContents.send(UPDATE_CHANNEL, answer);
+    pushAbout(window);
+  }
+
+  return answer;
+}
+
+/**
  * What the feed said about a newer release, or the truth that it has not been read yet.
  *
  * The first call builds the one reader this launch will ever have and starts its read; the panel is
@@ -1022,6 +1076,16 @@ if (process.argv.includes(SELFTEST)) {
       if (target === null || event.sender !== target.webContents || flareToggle === null) return;
 
       void flareToggle.set(enabled === true).catch((error) => console.error(`flaresolverr: ${error.message}`));
+    });
+
+    // The check a person asked for: our own page clicks, the window reads the feed now, and the
+    // answer goes back on the update channel - the same message a later tick pushes, so the panel
+    // has one shape to paint.
+    ipcMain.on(UPDATE_CHECK_CHANNEL, (event) => {
+      const target = mainWindow;
+      if (target === null || event.sender !== target.webContents) return;
+
+      void updateNow(target);
     });
 
     // The first run's answers, from our own page and nowhere else. The state machine is what
