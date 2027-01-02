@@ -35,7 +35,16 @@ import { createSupervisor } from './services/supervisor.mjs';
 import { provisionFromPlan, readWiringBack, syncFlaresolverrProxy } from './services/wiring.mjs';
 import { createTabHost } from './tabs.mjs';
 import { appMenuTemplate } from './menu.mjs';
-import { createPendingInstall, createUpdateCheck, isPortable, readOnce, runInstaller } from './updater.mjs';
+import {
+  createAutoUpdate,
+  createPendingInstall,
+  createUpdateCheck,
+  downloadAsset,
+  isPortable,
+  readOnce,
+  runInstaller,
+} from './updater.mjs';
+import { readUpdateSettings, writeUpdateSettings } from './settings.mjs';
 import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
 
 /**
@@ -167,6 +176,35 @@ const installOnQuit = async () => {
 
 const quitPath = createQuitPath({ app, services: [stopRunning, stopPolling, installOnQuit] });
 quitPath.install();
+
+/**
+ * The automatic check, once the app is ready and this build's own address is known.
+ *
+ * It reads the setting every time it starts, so switching the setting off and on again in one launch
+ * is the setting deciding, not a value captured at boot. Nothing is started before a feed and a
+ * download folder exist, which is why it is built on first use rather than at import.
+ */
+let autoUpdate = null;
+
+function startAutoUpdate() {
+  if (autoUpdate === null) {
+    autoUpdate = createAutoUpdate({
+      current: app.getVersion(),
+      portable: isBuildPortable(),
+      settings: () => readUpdateSettings({ root: ROOT }),
+      download: (asset) => downloadAsset({ asset, into: updaterFolder() }),
+      remember: (landed) => pendingInstall.remember(landed),
+      now: () => new Date(),
+    });
+  }
+
+  void autoUpdate.start().catch((error) => console.error(`update: ${error.message}`));
+}
+
+/** The folder a download lands in: the per-user updater folder, beside the app data root. */
+function updaterFolder() {
+  return join(dirname(ROOT), 'skipparr-updater');
+}
 
 /**
  * The feed this launch asks: one read, kept, and read by the panel on every tick.
@@ -1172,6 +1210,7 @@ if (process.argv.includes(SELFTEST)) {
     createAppTray();
 
     launch = startServices(window);
+    startAutoUpdate();
   });
 
   app.on('window-all-closed', () => {

@@ -467,6 +467,116 @@ export function createUpdateCheck({ current, portable = false, feed = FEED, get 
   };
 }
 
+/** One day, in milliseconds: the interval between two automatic checks. */
+export const CHECK_EVERY_MS = 24 * 60 * 60 * 1_000;
+
+/**
+ * The clock that fetches while nobody looks.
+ *
+ * With the setting on, a launch checks at once and then once a day: the feed is read, an available
+ * update is downloaded into a folder the caller named, verified by the downloader, and remembered for
+ * the quit. With the setting off it reads nothing at all - off is not "check quietly", it is no
+ * request - and a portable build answers its sentence without asking, because it could not use the
+ * answer.
+ *
+ * Nothing here throws out of a tick. A feed that answered 404 and a download that disagreed on a size
+ * are both recorded in `status().last.problem`, and the next tick still runs: an update that failed
+ * yesterday is not a reason to stop looking today. Two ticks that arrive together share the download
+ * already in flight, because a 434 MB file started twice is a disk filled twice.
+ *
+ * The read, the download, the timer and the clock are all arguments, so the suite drives two days in
+ * a millisecond and no case reaches the network.
+ */
+export function createAutoUpdate({
+  settings = () => ({ automatic: false, installOnQuit: false }),
+  portable = false,
+  feed = FEED,
+  get = GET,
+  current,
+  download,
+  remember = () => {},
+  everyMs = CHECK_EVERY_MS,
+  setTimer = setInterval,
+  clearTimer = clearInterval,
+  now = () => new Date(),
+  read = readUpdate,
+} = {}) {
+  let timer = null;
+  let inFlight = null;
+  let last = null;
+
+  async function run() {
+    const answer = await read({ current, portable, feed, get });
+
+    if (answer.state !== 'available') {
+      last = { state: answer.state, latest: answer.latest, problem: answer.reason, at: now().toISOString() };
+
+      return last;
+    }
+
+    try {
+      const landed = await download(answer.asset);
+      remember({ ...landed, name: answer.asset.url, sha512: answer.asset.sha512 });
+      last = { state: 'downloaded', latest: answer.latest, problem: null, at: now().toISOString(), path: landed.path };
+    } catch (error) {
+      last = { state: 'refused', latest: answer.latest, problem: error.message, at: now().toISOString() };
+    }
+
+    return last;
+  }
+
+  function tick() {
+    if (inFlight === null) {
+      inFlight = run()
+        .catch((error) => {
+          last = { state: 'failed', latest: null, problem: error.message, at: now().toISOString() };
+
+          return last;
+        })
+        .finally(() => {
+          inFlight = null;
+        });
+    }
+
+    return inFlight;
+  }
+
+  return {
+    start() {
+      const wanted = settings();
+      if (wanted?.automatic !== true) {
+        last = { state: 'off', latest: null, problem: null, at: now().toISOString() };
+
+        return Promise.resolve(last);
+      }
+
+      if (portable) {
+        return Promise.resolve(updateState({ current, latest: null, portable: true })).then((cannot) => {
+          last = { state: cannot.state, latest: cannot.latest, problem: cannot.reason, at: now().toISOString() };
+
+          return last;
+        });
+      }
+
+      this.stop();
+      timer = setTimer(() => void tick(), everyMs);
+
+      return tick();
+    },
+
+    stop() {
+      if (timer !== null) clearTimer(timer);
+      timer = null;
+    },
+
+    tick,
+
+    status() {
+      return { last, running: timer !== null, busy: inFlight !== null };
+    },
+  };
+}
+
 /**
  * The one file an update left behind, remembered so the quit can run it.
  *
