@@ -35,7 +35,7 @@ import { createSupervisor } from './services/supervisor.mjs';
 import { provisionFromPlan, readWiringBack, syncFlaresolverrProxy } from './services/wiring.mjs';
 import { createTabHost } from './tabs.mjs';
 import { appMenuTemplate } from './menu.mjs';
-import { createUpdateCheck, isPortable, readOnce } from './updater.mjs';
+import { createPendingInstall, createUpdateCheck, isPortable, readOnce, runInstaller } from './updater.mjs';
 import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
 
 /**
@@ -146,7 +146,26 @@ const stopRunning = async () => {
   await Promise.all(running.map((service) => service.stop()));
 };
 
-const quitPath = createQuitPath({ app, services: [stopRunning, stopPolling] });
+/**
+ * Runs the installer a verified download left behind, after every service is stopped.
+ *
+ * The installer replaces the whole installed tree, so a service still holding one of those files is
+ * a replacement that fails halfway. Stopping comes first and a refusal from any stop means no
+ * installer at all: a build that stays on its old version is the safe answer, and a half-replaced
+ * tree is not. Nothing is spawned here unless a download this process hashed is remembered, and the
+ * refusal is named on stderr rather than swallowed.
+ */
+const installOnQuit = async () => {
+  if (pendingInstall.pending() === null) return;
+
+  try {
+    await runInstaller({ pending: pendingInstall });
+  } catch (error) {
+    console.error(`update: ${error.message}`);
+  }
+};
+
+const quitPath = createQuitPath({ app, services: [stopRunning, stopPolling, installOnQuit] });
 quitPath.install();
 
 /**
@@ -166,6 +185,14 @@ let feed = null;
  * reads again.
  */
 let updateCheck = null;
+
+/**
+ * The verified installer a download left, or nothing.
+ *
+ * One launch holds at most one: the installer replaces the whole tree, so a second download of the
+ * same release is the same file, and `downloadAsset` reuses one that still verifies.
+ */
+const pendingInstall = createPendingInstall();
 
 /**
  * How this build replaces itself, asked three times and answered once.

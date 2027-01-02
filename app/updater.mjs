@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { basename, join } from 'node:path';
+import { spawn as spawnFile } from 'node:child_process';
+import { basename, isAbsolute, join } from 'node:path';
 
 /**
  * Whether this build is behind the feed it updates from.
@@ -464,6 +465,89 @@ export function createUpdateCheck({ current, portable = false, feed = FEED, get 
       return pending;
     },
   };
+}
+
+/**
+ * The one file an update left behind, remembered so the quit can run it.
+ *
+ * The rule this exists to keep is short: the only installer Skipparr ever executes is a path this
+ * process hashed against the feed. So the path is not stored as a setting, not read from the updater
+ * folder by name, and not looked up again at quit - it is remembered by `remember` from the answer
+ * `downloadAsset` gave, and a caller that hands over a path it did not get from there is refused.
+ *
+ * `pending()` is what the window shows and what the quit reads. After `take()` the file is spent: a
+ * second quit of the same process has nothing to run, because the installer was already started.
+ */
+export function createPendingInstall() {
+  let held = null;
+
+  return {
+    /** Keeps one verified download, and answers what is now held. */
+    remember(answer) {
+      const path = answer?.path;
+      const name = answer?.name;
+
+      if (typeof path !== 'string' || path === '' || !isAbsolute(path)) {
+        throw new UpdaterError('install', `was given a path it did not verify (${path})`);
+      }
+      if (typeof answer?.sha512 !== 'string' || answer.sha512 === '') {
+        throw new UpdaterError('install', 'was given a file with no hash it measured');
+      }
+
+      held = { path, name: typeof name === 'string' && name !== '' ? name : basename(path) };
+
+      return { ...held };
+    },
+
+    /** What is held, or null. */
+    pending() {
+      return held === null ? null : { ...held };
+    },
+
+    /** Takes the held file, and forgets it: the next quit has nothing to run. */
+    take() {
+      const taken = held;
+      held = null;
+
+      return taken;
+    },
+  };
+}
+
+/**
+ * Runs the remembered installer, silently, or answers that there was nothing to run.
+ *
+ * The NSIS installer this product ships takes `/S`, which is a per-user install that replaces the
+ * installed tree without a window. It is started with `detached` and `stdio: ignore` so a quit that
+ * is already under way is not held open by a 434 MB installer's console, and never with a shell, so
+ * the path is the program rather than a word a shell would parse.
+ *
+ * Every refusal is a `UpdaterError` naming what was wrong, and none of them leaves a process behind.
+ * `spawn` is an argument, so the suite reads the call without executing anything.
+ */
+export async function runInstaller({ pending, spawn = spawnFile, exists = existsSync } = {}) {
+  if (pending === null || typeof pending?.take !== 'function') {
+    throw new UpdaterError('install', 'was given nothing that remembers an installer');
+  }
+
+  const held = pending.pending();
+  if (held === null) return { ran: false, reason: 'nothing to install' };
+
+  if (exists(held.path) === false) {
+    pending.take();
+
+    throw new UpdaterError(`install ${held.name}`, 'is no longer there, so nothing was started');
+  }
+
+  pending.take();
+
+  try {
+    spawn(held.path, ['/S'], { detached: true, stdio: 'ignore', windowsHide: true });
+  } catch (error) {
+    throw new UpdaterError(`install ${held.name}`, `could not be started (${error.code ?? error.message})`);
+  }
+
+  return { ran: true, path: held.path };
 }
 
 /**
