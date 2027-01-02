@@ -1,6 +1,6 @@
 import { spawn as spawnProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -160,6 +160,31 @@ export function digestFile(file) {
 }
 
 /**
+ * The bytes of a file this release may or may not have yet, or `null` when it has none.
+ *
+ * Asked as a read rather than a check-then-read: `existsSync(p) ? readFileSync(p) : null` is two
+ * lookups of one path, and a file that appears or disappears between them is read as the other
+ * answer - the window CodeQL reports as `js/file-system-race`. One `open` decides both questions,
+ * and only "there is no such file" is answered `null`; a directory handed in as a file still stops
+ * the run, because that is a tree this pipeline was pointed at wrongly and not a file to skip.
+ */
+export function readOrNull(file) {
+  let handle;
+  try {
+    handle = openSync(file, 'r');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+
+  try {
+    return readFileSync(handle);
+  } finally {
+    closeSync(handle);
+  }
+}
+
+/**
  * `CHANGELOG.md` with its `[Unreleased]` block moved under the version being released.
  *
  * The block is whatever sits between the `## [Unreleased]` heading and the next `## [`; the new
@@ -299,9 +324,11 @@ export async function runRelease({
   const releasesFile = join(root, RELEASES);
   const pinBefore = readFileSync(pinFile);
   const shellBefore = readFileSync(shellFile);
-  const changelogBefore = existsSync(changelogFile) ? readFileSync(changelogFile) : null;
-  const noticesBefore = existsSync(noticesFile) ? readFileSync(noticesFile) : null;
-  const releasesBefore = existsSync(releasesFile) ? readFileSync(releasesFile) : null;
+  // The three files a release may create rather than edit. Each is read once, by the handle that
+  // decides whether it exists, so the bytes restored on a refusal are the bytes the run found.
+  const changelogBefore = readOrNull(changelogFile);
+  const noticesBefore = readOrNull(noticesFile);
+  const releasesBefore = readOrNull(releasesFile);
 
   const shell = JSON.parse(shellBefore.toString('utf8'));
   const released = version === null ? bumpVersion(shell.version) : namedVersion(version, { shell: shell.version });
@@ -553,8 +580,8 @@ export function dryRun({
   const built = artifactsFor({ version: released });
   const changed = new Set(moved.map((entry) => entry.service));
   const shipped = [join(out, built.installer), join(out, built.portable)];
-  const present = shipped.filter((file) => existsSync(file));
-  const digests = present.map((file) => ({ name: basename(file), sha256: digest(file) }));
+  const present = shipped.map((file) => ({ file, bytes: readOrNull(file) })).filter((entry) => entry.bytes !== null);
+  const digests = present.map((entry) => ({ name: basename(entry.file), sha256: digest(entry.file) }));
 
   const lines = [
     `would release ${released} (the shell says ${shell.version}), pin generated ${nextPin.generated}`,
@@ -629,6 +656,18 @@ function lastLine({ stdout = '', stderr = '' } = {}) {
 export const GATE_TIMEOUT_MS = 15 * 60 * 1000;
 
 /**
+ * The refusal a gate that never started earns: a build that produced no executable is named as
+ * that, and anything else that refused the spawn keeps its own reason.
+ */
+function missingExecutable(exe, error) {
+  if (error.code === 'ENOENT') {
+    return new ReleaseError('gate', `the build produced no ${exe}, so there is no application to prove`);
+  }
+
+  return new ReleaseError('gate', `could not be started (${error.message})`);
+}
+
+/**
  * The application's own gate: `Skipparr.exe --selftest`, spawned and read.
  *
  * The tree stage proves the binaries; this one proves the thing a person downloads, whose
@@ -639,8 +678,10 @@ export const GATE_TIMEOUT_MS = 15 * 60 * 1000;
  * Both streams are streamed into `log` as they arrive, so a gate that hangs or dies leaves the
  * run's console holding the reason rather than a silent ten minutes. The wait is bounded - three
  * services on a cold runner is minutes, not hours - and a child that outlives the bound is killed and
- * named, because a gate nobody can stop is worse than a red one. A missing executable is a refusal
- * before the spawn: the build that produced no application is the failure, not the shell that says so.
+ * named, because a gate nobody can stop is worse than a red one. The executable that cannot be
+ * started is a refusal in place of the spawn - `ENOENT` from `run` itself, read as the one failure
+ * it is rather than asked for beforehand - because the build that produced no application is the
+ * failure, not the shell that says so.
  */
 export function packagedGate({ run = spawnProcess, timeout = GATE_TIMEOUT_MS, log = () => {} } = {}) {
   return ({ exe, data }) =>
@@ -649,16 +690,12 @@ export function packagedGate({ run = spawnProcess, timeout = GATE_TIMEOUT_MS, lo
         reject(new ReleaseError('gate', 'was given no executable to start, so the build was never proven'));
         return;
       }
-      if (!existsSync(exe)) {
-        reject(new ReleaseError('gate', `the build produced no ${exe}, so there is no application to prove`));
-        return;
-      }
 
       let child;
       try {
         child = run(exe, ['--selftest', '--data', data], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       } catch (error) {
-        reject(new ReleaseError('gate', `could not be started (${error.message})`));
+        reject(missingExecutable(exe, error));
         return;
       }
 
@@ -688,7 +725,7 @@ export function packagedGate({ run = spawnProcess, timeout = GATE_TIMEOUT_MS, lo
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        reject(new ReleaseError('gate', `could not be started (${error.message})`));
+        reject(missingExecutable(exe, error));
       });
       child.on('close', (code) => {
         if (settled) return;
