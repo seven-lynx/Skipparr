@@ -179,7 +179,10 @@ test('the drill reaches nothing but loopback', async () => {
   const text = await readFile(pathToFileURL(DRILL.pathname.slice(1)), 'utf8');
 
   assert.match(text, /listen\(0, '127\.0\.0\.1'/);
-  assert.doesNotMatch(text, /github\.com/, 'the drill never reaches the real feed');
+  // Anchored at the scheme and the host separator, so this names a URL whose host is GitHub and not
+  // any string that happens to carry the word - and a drill that spells `https://github.com/...`
+  // anywhere still fails it.
+  assert.doesNotMatch(text, /\/\/github\.com(?=[/:'"\s])/, 'the drill never reaches the real feed');
 });
 
 /**

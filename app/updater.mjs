@@ -198,12 +198,67 @@ const GET = async (url) => {
   return { status: response.status, text: await response.text() };
 };
 
-/** The other real call: a status and the body as bytes, which is what an installer is. */
+/** The other real call: a status, the declared length, and the body as bytes, which is what an installer is. */
 const GET_BYTES = async (url) => {
   const response = await fetch(url);
   const body = Buffer.from(await response.arrayBuffer());
-  return { status: response.status, body };
+  return { status: response.status, body, contentLength: response.headers.get('content-length') };
 };
+
+/**
+ * The one origin an installer may be fetched from: GitHub, and the objects host its releases redirect
+ * to.
+ *
+ * A release download is a 302 to `objects.githubusercontent.com`, so a rule that named only
+ * `github.com` would refuse every real update. The two are the entire list, and a host is compared
+ * as a whole name - `github.com.evil.example` is a different host, not a longer one.
+ */
+export const RELEASE_HOSTS = new Set(['github.com', 'objects.githubusercontent.com']);
+
+/**
+ * Why a URL is not somewhere an installer may come from, or `null` if it is.
+ *
+ * The URL was built from a document a release served, so it is the one piece of a download whose
+ * shape a stranger chooses. It is checked before the request rather than after the bytes land:
+ * https only, a host on the list and nothing else in the authority (no credentials, no port), and a
+ * path under this repository's release download prefix - `..` is already collapsed by the parser, so
+ * a path that still climbs is a path that was written that way.
+ *
+ * `allow` is the origin a caller named, and it widens the scheme of that origin only: the drill
+ * serves from `http` on loopback, so `allow` gives `http` back for an address on exactly that host
+ * and port, and nothing else. A caller that names nothing may fetch from GitHub over https and
+ * nowhere else, which is what every shipped launch is.
+ */
+export function originProblem(url, { allow = null } = {}) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return 'is not an address this product can read';
+  }
+
+  const widened = typeof allow === 'string' && allow !== '' && url.startsWith(allow);
+  if (parsed.protocol !== 'https:' && !(widened && parsed.protocol === 'http:')) {
+    return `is not https (${parsed.protocol})`;
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    return 'carries credentials, which a release download never does';
+  }
+
+  const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+  if (widened && loopback) return null;
+  if (parsed.port !== '' || !RELEASE_HOSTS.has(parsed.hostname)) {
+    return `is not the release host (${parsed.host})`;
+  }
+  if (!parsed.pathname.startsWith('/seven-lynx/skipparr/releases/')) {
+    return `is not under this repository's releases (${parsed.pathname})`;
+  }
+  if (parsed.pathname.split('/').includes('..')) {
+    return `climbs out of the release folder (${parsed.pathname})`;
+  }
+
+  return null;
+}
 
 /**
  * Where a feed's file name becomes a URL: the latest release's download folder, beside the feed.
@@ -237,10 +292,19 @@ export function assetUrl(asset, feed = FEED) {
  * never checked. A file already there whose bytes verify is not fetched a second time, which is what
  * makes a relaunch after a failed install cheap rather than another 434 MB.
  *
+ * Where the bytes come from is decided before the request: `originProblem` refuses an address that is
+ * not this repository's release host over https, and the file on disk is always named from `into`
+ * plus the asset's own checked file name - never from the feed's `path`, which names a file, not a
+ * place. The size is checked against the feed's number as the body arrives, not after all of it is
+ * in memory: a mirror answering with more bytes than the release has is stopped at the feed's size
+ * rather than read whole and thrown away, and a declared length that disagrees refuses the response
+ * without reading it at all.
+ *
  * `get` and `into` are arguments, so the suite drives every refusal with a few bytes and a temp
- * folder: nothing here reaches GitHub, and no test writes where a real install lives.
+ * folder: nothing here reaches GitHub, and no test writes where a real install lives. `allow` is the
+ * origin a drill in this tree serves from, and nothing a shipped launch passes.
  */
-export async function downloadAsset({ asset, into, feed = FEED, get = GET_BYTES, write = writeFile, move = rename } = {}) {
+export async function downloadAsset({ asset, into, feed = FEED, allow = null, get = GET_BYTES, write = writeFile, move = rename } = {}) {
   const url = asset?.url;
   if (typeof url !== 'string' || url === '' || basename(url) !== url) {
     throw new UpdaterError('download', `was given no file name to save (${url})`);
@@ -292,9 +356,18 @@ export async function downloadAsset({ asset, into, feed = FEED, get = GET_BYTES,
     throw new UpdaterError('download', `could not be written to ${into} (${error.code ?? error.message})`);
   }
 
+  // The address is decided before anything asks for it. A URL the feed's document can move is the
+  // one part of this download a stranger wrote, so it is refused here rather than after its bytes
+  // have landed in memory.
+  const address = assetUrl(asset, feed);
+  const problem = originProblem(address, { allow });
+  if (problem !== null) {
+    throw new UpdaterError(`download ${url}`, `refused ${address} because it ${problem}`);
+  }
+
   let response;
   try {
-    response = await get(assetUrl(asset, feed));
+    response = await get(address);
   } catch (error) {
     throw new UpdaterError(`download ${url}`, `could not be reached (${error.code ?? error.message})`);
   }
@@ -306,12 +379,22 @@ export async function downloadAsset({ asset, into, feed = FEED, get = GET_BYTES,
     throw new UpdaterError(`download ${url}`, `answered ${response.status}`);
   }
 
+  // A declared length is a promise about the whole body, and the feed already says what that is. A
+  // response that promises something else is refused before a byte of it is read.
+  const declared = response.contentLength;
+  if (typeof declared === 'string' && /^\d+$/.test(declared) && Number(declared) !== asset.size) {
+    throw new UpdaterError(`download ${url}`, `declares ${declared} bytes, and the feed says ${asset.size}`);
+  }
+
   const body = response.body === undefined || response.body === null ? null : Buffer.from(response.body);
   if (body === null) {
     throw new UpdaterError(`download ${url}`, 'answered nothing this product can read');
   }
   if (body.length === 0) {
     throw new UpdaterError(`download ${url}`, 'was empty');
+  }
+  if (body.length > asset.size) {
+    throw new UpdaterError(`download ${url}`, `is larger than the size ${asset.size}, got ${body.length}`);
   }
 
   try {

@@ -86,14 +86,23 @@ async function releaseServer({ serve = INSTALLER, version = '9.9.9', tamper = nu
   });
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
 
   return {
-    base: `http://127.0.0.1:${port}`,
+    base: `http://127.0.0.1:${server.address().port}`,
     asked,
     close: () => new Promise((resolve) => server.close(resolve)),
   };
 }
+
+/**
+ * The origin a drill in this tree may fetch from: the loopback server it just started.
+ *
+ * A shipped launch fetches only from GitHub over https, and the check that says so lives in
+ * `downloadAsset` where a drill cannot switch it off. This is the one thing a drill adds - `http` on
+ * 127.0.0.1 - so the size check, the hash check and the rename are the same code the owner's update
+ * runs.
+ */
+const ALLOW = (served) => `${served.base}/`;
 
 /**
  * The four lines the drill prints, on a folder under the OS temp that it removes afterwards.
@@ -119,12 +128,12 @@ export async function drill({ log = () => {} } = {}) {
     say(`check: ${answer.current} -> ${answer.latest}`);
 
     // The download: fetched into the temp folder and hashed there.
-    const landed = await downloadAsset({ asset: answer.asset, into, feed: `${served.base}/latest.yml` });
+    const landed = await downloadAsset({ asset: answer.asset, into, feed: `${served.base}/latest.yml`, allow: ALLOW(served) });
     say(`download: ${landed.size} bytes, sha512 ${landed.sha512 === answer.asset.sha512 ? 'ok' : 'mismatch'}`);
     if (landed.sha512 !== answer.asset.sha512) throw new Error('download: the hash did not match after saving');
 
     // Verify, read back: the file on disk hashed again is the one the feed named.
-    const again = await downloadAsset({ asset: answer.asset, into, feed: `${served.base}/latest.yml` });
+    const again = await downloadAsset({ asset: answer.asset, into, feed: `${served.base}/latest.yml`, allow: ALLOW(served) });
     say(`verify: ${again.reused === true ? 'ok, reused the file already there' : 'not reused, which is wrong'}`);
     if (again.reused !== true) throw new Error('verify: a verified file was downloaded twice');
 
@@ -138,6 +147,7 @@ export async function drill({ log = () => {} } = {}) {
         asset: { ...tampered.asset, url: 'Skipparr-9.9.9-win-x64.exe.other' },
         into,
         feed: `${served.base}/latest.yml`,
+        allow: ALLOW(served),
       });
       throw new Error('refuse: a tampered body was accepted');
     } catch (error) {

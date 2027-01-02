@@ -2,6 +2,19 @@
 
 Notable changes to Skipparr, newest first.
 
+## [Unreleased]
+
+### Added
+
+- **The updater refuses an installer that did not come from this repository's releases.** The
+  address an update is fetched from is built from the feed beside the file name the feed carries,
+  and it is now checked before the request: https only, `github.com` or the objects host a release
+  redirects to, no credentials and no port, and a path under this repository's releases. The body
+  is read against the size the feed declares - a declared length that disagrees refuses the
+  response without reading it, a body longer than that size is refused rather than kept - and the
+  bytes are written to a `.part` file that verifies before it is renamed into place. Proved by
+  `node --test test/updates-download.test.js`.
+
 ## [0.2.1] - 2026-12-31
 
 ### Added
