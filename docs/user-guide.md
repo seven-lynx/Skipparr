@@ -557,11 +557,33 @@ neither written by the installer:
 
 **Which versions may upgrade to which.** Any release may be installed over any older one:
 the data is the services' own, and the installer carries no migration step and no version
-check. The one rule is the automatic update, which is not an install-over at all - the update check reads
-`latest.yml` from the newest release and compares it to the running version
-(`app/updater.mjs` `compareVersions`). A newer version is reported, not installed: the About
-panel says so and points at the releases page (`docs/plan.md` Decisions). To update,
-download and run the newer installer yourself.
+check.
+
+**Updating from the app.** Skipparr can now fetch its own next version, and it does so only
+when a person asks or turns it on:
+
+- **Check for updates**, in the `Skipparr` menu and as a button on the About panel, reads
+  `latest.yml` from the newest release and compares it to the running version by number
+  (`app/updater.mjs` `compareVersions`). The panel answers one of three things: up to date
+  with the version it read, an update with the version it would become, or the reason the
+  read failed. It never opens a browser and never links to one.
+- **install updates automatically**, off until you turn it on, checks at launch and every
+  24 hours after, fetches the installer into `%LOCALAPPDATA%\skipparr-updater`, and checks
+  the file against the size and sha512 `latest.yml` publishes. A file that does not match is
+  deleted and the reason is shown; nothing that failed those two checks is ever run.
+- **install without asking when I quit**, also off, decides whether that verified installer
+  runs when you quit Skipparr without a prompt. Either way it runs at quit, with the
+  installer's own `/S` switch - a per-user install that replaces the program tree - and only
+  after every bundled service has stopped, so no database is replaced under a running
+  service.
+
+The three services are not updated by any of this. Radarr, Sonarr and Prowlarr are pinned by
+the build you install, and a Skipparr update carries the pinned versions it was built
+against; there is no path in the app that moves one of them on its own. A portable copy
+(the `.zip`) cannot replace itself: it says so and downloads nothing, and you unzip a new
+release over the folder yourself.
+
+To update by hand instead, download and run the newer installer from the releases page.
 
 **Rolling back.** Keep the installer of the version you are leaving - the releases page
 keeps every tag, so `Skipparr-<version>-win-x64.exe` can always be downloaded again - and

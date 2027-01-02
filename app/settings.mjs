@@ -15,6 +15,12 @@ import { readState, writeState } from './lifecycle.mjs';
 /** The state-file fact that remembers whether the user wants FlareSolverr. */
 export const FLARESOLVERR_ENABLED = 'flaresolverrEnabled';
 
+/** The state-file fact that remembers whether Skipparr may fetch its own updates. */
+export const UPDATE_AUTOMATIC = 'updateAutomatic';
+
+/** The state-file fact that remembers whether that fetch may install without asking first. */
+export const UPDATE_INSTALL_ON_QUIT = 'updateInstallOnQuit';
+
 /** The four states the toggle can read, in the order a person sees them. */
 export const FLARE_STATES = Object.freeze(['off', 'installing', 'running', 'error']);
 
@@ -49,6 +55,66 @@ export function writeFlareEnabled({ root, enabled, write = writeState } = {}) {
   write(root, { [FLARESOLVERR_ENABLED]: enabled });
 
   return enabled;
+}
+
+/**
+ * Whether Skipparr updates itself, and whether it installs without asking: both off by default.
+ *
+ * Off is not a preference, it is the product's promise - a first launch downloads nothing. `true`
+ * has to be written by a person through the window, and anything that is not a boolean is a
+ * refusal rather than a truthy string turning a 434 MB download on.
+ *
+ * `installOnQuit` is answered false whenever `automatic` is false: an install at quit with nothing
+ * fetched is a promise the app could not keep, and a switch the window shows disabled should read
+ * as off whatever an older file happens to hold.
+ */
+export function readUpdateSettings({ root, read = readState } = {}) {
+  const state = read(root);
+
+  const flag = (key) => {
+    const value = state?.[key];
+    if (value === undefined) return false;
+    if (typeof value !== 'boolean') {
+      throw new SettingsError('update setting', `is not true or false (${JSON.stringify(value)})`);
+    }
+
+    return value;
+  };
+
+  const automatic = flag(UPDATE_AUTOMATIC);
+  const installOnQuit = flag(UPDATE_INSTALL_ON_QUIT);
+
+  return { automatic, installOnQuit: automatic ? installOnQuit : false };
+}
+
+/**
+ * Persists one of the two update facts, keeping whatever else the file holds.
+ *
+ * Only the key named is patched, so turning updates on cannot drop the wizard's answers or the
+ * login fact that share the file. A value that is not a boolean is refused before the write.
+ */
+export function writeUpdateSettings({ root, automatic, installOnQuit, read = readState, write = writeState } = {}) {
+  const patch = {};
+
+  for (const [key, value] of [
+    [UPDATE_AUTOMATIC, automatic],
+    [UPDATE_INSTALL_ON_QUIT, installOnQuit],
+  ]) {
+    if (value === undefined) continue;
+    if (typeof value !== 'boolean') {
+      throw new SettingsError('update setting', `was given ${JSON.stringify(value)} instead of true or false`);
+    }
+
+    patch[key] = value;
+  }
+
+  if (Object.keys(patch).length === 0) {
+    throw new SettingsError('update setting', 'was given neither fact to write');
+  }
+
+  write(root, patch);
+
+  return { automatic: patch[UPDATE_AUTOMATIC] ?? false, installOnQuit: patch[UPDATE_AUTOMATIC] === false ? false : patch[UPDATE_INSTALL_ON_QUIT] ?? false };
 }
 
 /**

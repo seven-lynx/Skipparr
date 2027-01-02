@@ -68,7 +68,7 @@ test('a read that fails is a rejection the window names, not a silent up-to-date
 });
 
 test('the window asks the feed on the tick, sends the answer on the panel message, and repaints when it lands', () => {
-  assert.match(MAIN, /import \{ isPortable, readOnce \} from '\.\/updater\.mjs'/, 'the window holds the reader');
+  assert.match(MAIN, /import \{[^}]*createUpdateCheck[^}]*\} from '\.\/updater\.mjs'/, 'the window holds the reader');
 
   // The tick the bar is painted from is what asks: one painter, one message.
   const tick = MAIN.slice(MAIN.indexOf('function startPolling'), MAIN.indexOf('if (', MAIN.indexOf('function startPolling')));

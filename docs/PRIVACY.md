@@ -17,10 +17,15 @@ Nothing is sent to the Skipparr project.
 ## Network connections
 
 - **No telemetry, no tracking, no account.** Skipparr does not phone home.
-- **Update check.** The About tab asks GitHub for `latest.yml` from this repository's latest
-  release (one GET request to `github.com`) to report whether a newer version exists. It downloads
-  and installs nothing by itself; a newer build is installed by running the installer from that
-  release.
+- **Update check.** Skipparr asks GitHub for `latest.yml` from this repository's latest release (one
+  GET request to `github.com`) when you press **Check for updates**, once at launch for the panel,
+  and - only if you turned **install updates automatically** on - every 24 hours after. With that
+  setting off, the only request is the one a launch makes for the panel.
+- **Update download.** With **install updates automatically** on, a newer release's installer is
+  fetched from that same release into `%LOCALAPPDATA%\skipparr-updater` and checked against the size
+  and sha512 `latest.yml` publishes. It is not sent anywhere, it runs only on your machine, and a
+  file that does not match those two facts is deleted. Nothing else is fetched, and no request
+  carries anything about you: it is a plain GET of a public file.
 - **The services you configure.** Radarr, Sonarr and Prowlarr contact the download clients,
   indexers, metadata sources and update feeds configured in their own settings. Those programs are
   redistributed unmodified from their projects, and their own privacy behavior is theirs.

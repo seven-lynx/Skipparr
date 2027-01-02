@@ -92,6 +92,27 @@ export const FLARE_CHANNEL = 'skipparr:flare';
 /** The one channel our page may switch FlareSolverr on or off on: a boolean, and nothing else. */
 export const FLARE_TOGGLE_CHANNEL = 'skipparr:flare-toggle';
 
+/**
+ * The channel the update answer arrives on: what the feed said, how this build compares, and the
+ * asset an available answer carries.
+ *
+ * The page cannot read `latest.yml` - it has no socket and no key - so the read happens in the main
+ * process and the answer travels here. `UPDATE_CHECK_CHANNEL` is the one thing the page may ask: a
+ * check now, with nothing in it, because the only update this product fetches is its own.
+ */
+export const UPDATE_CHANNEL = 'skipparr:update';
+
+export const UPDATE_CHECK_CHANNEL = 'skipparr:update-check';
+
+/**
+ * The one channel our page may turn either update switch on or off on.
+ *
+ * It carries one of two words and a boolean - `automatic` or `installOnQuit` - and the window decides
+ * whether the pair is allowed: install-on-quit with nothing downloaded is stored as off, because a
+ * promise the app cannot keep is not a preference.
+ */
+export const UPDATE_SETTINGS_CHANNEL = 'skipparr:update-settings';
+
 /** The one name the preload exposes to our page, and no service view is given it. */
 export const BRIDGE_NAME = 'skipparr';
 

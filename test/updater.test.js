@@ -21,15 +21,22 @@ import { aboutMarkup } from '../app/renderer/about.js';
  * rather than offer a button that fails.
  */
 
-/** A `latest.yml` as electron-builder writes it beside an installed release. */
+/**
+ * A `latest.yml` as electron-builder writes it beside an installed release.
+ *
+ * The `sha512` is base64 of 64 bytes because that is what the writer puts there and what the
+ * reader now checks a download against: a document carrying a short string is a document this
+ * product refuses to fetch from, which is the point of the check rather than an accident of the
+ * fixture.
+ */
 const YAML = [
   'version: 0.1.0',
   'files:',
   '  - url: Skipparr-0.1.0-win-x64.exe',
-  '    sha512: abcdef',
+  '    sha512: KBp7LkTgtq8hdecqXzMtlhYw5cdkawiyhtVRfxt3lwlY4IIWKgGTbYtK41+5RYLkEqjH8l0x8FfChhF0KAZwig==',
   '    size: 433485495',
   'path: Skipparr-0.1.0-win-x64.exe',
-  'sha512: abcdef',
+  'sha512: KBp7LkTgtq8hdecqXzMtlhYw5cdkawiyhtVRfxt3lwlY4IIWKgGTbYtK41+5RYLkEqjH8l0x8FfChhF0KAZwig==',
   "releaseDate: '2026-12-20T00:00:00.000Z'",
   '',
 ].join('\n');
@@ -113,7 +120,7 @@ test('a build with an uninstaller beside it is installed, and one without is por
   assert.equal(isPortable('C:\\Users\\somebody\\Downloads\\Skipparr', () => false), true);
 });
 
-test('the About panel shows the version and the answer, and offers no control', () => {
+test('the About panel shows the version and the answer, and offers only the check', () => {
   const current = aboutMarkup({ version: '0.1.0', update: updateState({ current: '0.1.0', latest: '0.1.0' }) });
   assert.match(current, /data-update="current"/);
   assert.match(current, /up to date: 0\.1\.0/);
@@ -122,10 +129,15 @@ test('the About panel shows the version and the answer, and offers no control', 
   const available = aboutMarkup({ version: '0.0.9', update: updateState({ current: '0.0.9', latest: '0.1.0' }) });
   assert.match(available, /data-update="available"/);
   assert.match(available, /update available: 0\.1\.0/);
-  assert.match(available, /installer in that release replaces this build/);
+  assert.match(available, /installer in that release replaces it/);
+  assert.match(available, /This build is on 0\.0\.9/, 'the version a person is leaving is named too');
 
+  // One control, and it is the one that asks the window to read the feed. A link would be the
+  // browser this product exists to replace; a second button would be a second way to do one thing.
   for (const html of [current, available]) {
-    assert.ok(!html.includes('<button'), 'no control that cannot finish');
+    assert.equal(html.match(/<button/g)?.length, 1);
+    assert.match(html, /data-update-check/);
+    assert.doesNotMatch(html, /<a\b|href=/);
   }
 });
 
@@ -136,7 +148,10 @@ test('a portable panel says it cannot replace itself, and says why', () => {
   assert.match(html, /data-update="cannot"/);
   assert.match(html, /this build cannot update itself/);
   assert.match(html, /cannot replace itself while it runs/);
-  assert.ok(!html.includes('<button'), 'the portable build is told, not offered');
+  // The check stays - a portable build can still be told a newer release exists - and what a
+  // portable copy is never offered is an install.
+  assert.equal(html.match(/<button/g)?.length, 1);
+  assert.doesNotMatch(html, /install now|Install and restart/i);
 });
 
 test('a version or a feed string cannot break out of the markup it is rendered in', () => {
@@ -154,7 +169,8 @@ test('an answer nothing has read yet reads unknown rather than a green line', ()
   const html = aboutMarkup({ version: '0.1.0' });
 
   assert.match(html, /data-update="unknown"/);
-  assert.match(html, /<span class="value">unknown<\/span>/);
+  assert.match(html, /<span class="value" data-update-value>unknown<\/span>/);
+  assert.doesNotMatch(html, /up to date/, 'an unread answer is not a green line');
 });
 
 test('neither the updater nor the About panel imports Electron, so both are testable', () => {

@@ -22,6 +22,40 @@ import { UNKNOWN, escapeText } from './status.js';
 /** The units a figure is written in, and the ones this product will ever need. */
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
+/** The one control this panel carries, spelled once so the page and a test read the same words. */
+export const CHECK_LABEL = 'Check for updates';
+
+/** The two switches, and what each one promises, spelled where a test can read them. */
+export const AUTOMATIC_LABEL = 'install updates automatically';
+export const INSTALL_ON_QUIT_LABEL = 'install without asking when I quit';
+
+/**
+ * The two switches and the sentence under them.
+ *
+ * The second is disabled while the first is off, because an install at quit with nothing downloaded
+ * is a promise this product could not keep - and a switch a person can turn on while it does nothing
+ * is a switch that lies. A portable build shows both disabled with the reason, because it can neither
+ * download nor replace itself.
+ *
+ * What the switches never do is a line of its own: no service is updated by this, the three are
+ * pinned by the build, and an update runs when the app quits rather than under a window that is
+ * using it.
+ */
+function switchMarkup({ automatic, installOnQuit, portable }) {
+  const off = portable ? ' disabled' : '';
+  const second = portable || automatic !== true ? ' disabled' : '';
+
+  return [
+    `  <div class="row"><span class="label">Self-update</span><label class="value"><input type="checkbox" data-update-automatic${automatic === true ? ' checked' : ''}${off}> ${escapeText(AUTOMATIC_LABEL)}</label></div>`,
+    `  <div class="row"><span class="label"></span><label class="value"><input type="checkbox" data-update-onquit${installOnQuit === true ? ' checked' : ''}${second}> ${escapeText(INSTALL_ON_QUIT_LABEL)}</label></div>`,
+    `  <p class="note">${
+      portable
+        ? 'A portable copy cannot replace itself; unzip a new release over this folder.'
+        : 'An update replaces Skipparr and the pinned Radarr, Sonarr and Prowlarr it carries, and runs when the app quits - never while a service is restarting.'
+    }</p>`,
+  ].join('\n');
+}
+
 /** What the panel says about the licence: the identifier, and where the bundled programs' are. */
 const LICENCE = 'GPL-3.0-only';
 const LICENCE_NOTE = 'Bundled programs keep their own licences: see THIRD-PARTY-NOTICES.md, shipped beside the app.';
@@ -51,7 +85,16 @@ export function measuredFigure(bytes) {
   return `${shown} ${UNITS[unit]}`;
 }
 
-/** The feed's answer as a label and, when there is one, a sentence under it. */
+/**
+ * The feed's answer as a label and, when there is one, a sentence under it.
+ *
+ * Four answers and one control. `available` names the version it would become and the one this
+ * build is, because "update available" without both leaves a person guessing what they would gain;
+ * `current` says the feed agrees; `cannot` is a portable build's sentence; `unreadable` says what
+ * the read failed with. The control below them is the same check the menu performs - this panel
+ * offers no link, ever, because a product whose promise is that it needs no browser cannot send
+ * anyone to one.
+ */
 function answerFor(update) {
   const state = update?.state;
 
@@ -59,7 +102,7 @@ function answerFor(update) {
     return {
       state,
       label: `update available: ${escapeText(update.latest)}`,
-      note: 'The installer in that release replaces this build.',
+      note: `This build is on ${escapeText(update.current)}, and the installer in that release replaces it.`,
     };
   }
   if (state === 'current') {
@@ -83,15 +126,18 @@ function answerFor(update) {
  * the panel never turns an absent reading into a zero, and never offers a number it cannot name
  * a unit for.
  */
-export function aboutMarkup({ version, update, memory } = {}) {
+export function aboutMarkup({ version, update, memory, automatic = false, installOnQuit = false, portable = false } = {}) {
   const shown = typeof version === 'string' && version.trim() !== '' ? version.trim() : UNKNOWN;
   const answer = answerFor(update);
   const measured = measuredFigure(memory);
+  const settings = switchMarkup({ automatic, installOnQuit, portable });
 
   const lines = [
     `<div class="about" data-update="${answer.state}">`,
     `  <div class="row"><span class="label">Skipparr</span><span class="value">${escapeText(shown)}</span></div>`,
-    `  <div class="row"><span class="label">Updates</span><span class="value">${answer.label}</span></div>`,
+    `  <div class="row"><span class="label">Updates</span><span class="value" data-update-value>${answer.label}</span></div>`,
+    `  <div class="row"><span class="label"></span><button type="button" id="update-check" data-update-check>${CHECK_LABEL}</button> <span class="note" data-update-note></span></div>`,
+    settings,
     `  <div class="row"><span class="label">Memory</span><span class="value" data-memory>${escapeText(measured)}</span></div>`,
     `  <div class="row"><span class="label">Licence</span><span class="value" data-licence>${LICENCE}</span></div>`,
     answer.note === '' ? null : `  <p class="note">${answer.note}</p>`,

@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain, nativeImage, protocol } from 'electron';
 import { boot, probePort } from './boot.mjs';
-import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, FLARE_CHANNEL, FLARE_TOGGLE_CHANNEL, LOG_CHANNEL, LOG_HEIGHT, NAV_CHANNEL, NAV_STATE_CHANNEL, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, WIRING_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
+import { ABOUT_CHANNEL, ACTIVATE_CHANNEL, CHROME_TAB, FLARE_CHANNEL, FLARE_TOGGLE_CHANNEL, LOG_CHANNEL, LOG_HEIGHT, NAV_CHANNEL, NAV_STATE_CHANNEL, PANE_CHANNEL, RESTART_CHANNEL, STATUS_CHANNEL, UPDATE_CHANNEL, UPDATE_CHECK_CHANNEL, UPDATE_SETTINGS_CHANNEL, WIRING_CHANNEL, WIZARD_ANSWER_CHANNEL, WIZARD_CHANNEL, chromeBounds, createChrome } from './chrome.mjs';
 import {
   applyStartAtLogin,
   claimSingleInstance,
@@ -34,7 +34,17 @@ import { ping as statusPing } from './services/status.mjs';
 import { createSupervisor } from './services/supervisor.mjs';
 import { provisionFromPlan, readWiringBack, syncFlaresolverrProxy } from './services/wiring.mjs';
 import { createTabHost } from './tabs.mjs';
-import { isPortable, readOnce } from './updater.mjs';
+import { appMenuTemplate } from './menu.mjs';
+import {
+  createAutoUpdate,
+  createPendingInstall,
+  createUpdateCheck,
+  downloadAsset,
+  isPortable,
+  readOnce,
+  runInstaller,
+} from './updater.mjs';
+import { readUpdateSettings, writeUpdateSettings } from './settings.mjs';
 import { QUESTIONS, WizardError, isFirstRun, runWizard } from './wizard.mjs';
 
 /**
@@ -145,8 +155,56 @@ const stopRunning = async () => {
   await Promise.all(running.map((service) => service.stop()));
 };
 
-const quitPath = createQuitPath({ app, services: [stopRunning, stopPolling] });
+/**
+ * Runs the installer a verified download left behind, after every service is stopped.
+ *
+ * The installer replaces the whole installed tree, so a service still holding one of those files is
+ * a replacement that fails halfway. Stopping comes first and a refusal from any stop means no
+ * installer at all: a build that stays on its old version is the safe answer, and a half-replaced
+ * tree is not. Nothing is spawned here unless a download this process hashed is remembered, and the
+ * refusal is named on stderr rather than swallowed.
+ */
+const installOnQuit = async () => {
+  if (pendingInstall.pending() === null) return;
+
+  try {
+    await runInstaller({ pending: pendingInstall });
+  } catch (error) {
+    console.error(`update: ${error.message}`);
+  }
+};
+
+const quitPath = createQuitPath({ app, services: [stopRunning, stopPolling, installOnQuit] });
 quitPath.install();
+
+/**
+ * The automatic check, once the app is ready and this build's own address is known.
+ *
+ * It reads the setting every time it starts, so switching the setting off and on again in one launch
+ * is the setting deciding, not a value captured at boot. Nothing is started before a feed and a
+ * download folder exist, which is why it is built on first use rather than at import.
+ */
+let autoUpdate = null;
+
+function startAutoUpdate() {
+  if (autoUpdate === null) {
+    autoUpdate = createAutoUpdate({
+      current: app.getVersion(),
+      portable: isBuildPortable(),
+      settings: () => readUpdateSettings({ root: ROOT }),
+      download: (asset) => downloadAsset({ asset, into: updaterFolder() }),
+      remember: (landed) => pendingInstall.remember(landed),
+      now: () => new Date(),
+    });
+  }
+
+  void autoUpdate.start().catch((error) => console.error(`update: ${error.message}`));
+}
+
+/** The folder a download lands in: the per-user updater folder, beside the app data root. */
+function updaterFolder() {
+  return join(dirname(ROOT), 'skipparr-updater');
+}
 
 /**
  * The feed this launch asks: one read, kept, and read by the panel on every tick.
@@ -156,6 +214,41 @@ quitPath.install();
  * than one per repaint.
  */
 let feed = null;
+
+/**
+ * The check a click runs, or `null` until the first one.
+ *
+ * Separate from `feed` on purpose: `feed` is the launch's one read, and this is the reader a person
+ * asked for. Two clicks share one in-flight read through the controller, and a click after an answer
+ * reads again.
+ */
+let updateCheck = null;
+
+/**
+ * The verified installer a download left, or nothing.
+ *
+ * One launch holds at most one: the installer replaces the whole tree, so a second download of the
+ * same release is the same file, and `downloadAsset` reuses one that still verifies.
+ */
+const pendingInstall = createPendingInstall();
+
+/**
+ * How this build replaces itself, asked three times and answered once.
+ *
+ * `isPortable` is about the installer's own file - an NSIS install carries `Uninstall Skipparr.exe`
+ * beside the executable - and a launch reads it for the panel, for a click and for the clock. Asking
+ * the file once keeps the three answers the same, and a read that throws (a directory that cannot be
+ * listed) is the truth "not portable" rather than a launch that cannot update at all.
+ */
+function isBuildPortable() {
+  try {
+    return isPortable(dirname(process.execPath));
+  } catch (error) {
+    console.error(`update: ${error.message}`);
+
+    return false;
+  }
+}
 
 /** Held so a second window is never created, and so `closed` can release the first. */
 let mainWindow = null;
@@ -741,6 +834,34 @@ function showingOurPage() {
 }
 
 /**
+ * The check a click runs: one read now, and the answer pushed to our own page.
+ *
+ * A portable build is decided here too, so the panel keeps painting the same sentence it always
+ * did and the click confirms it without asking the feed. A read that fails is still an answer -
+ * `readUpdate` says `unreadable` and why - and that is what the page paints rather than an
+ * exception nobody catches.
+ */
+async function updateNow(window) {
+  if (updateCheck === null) updateCheck = createUpdateCheck({ current: app.getVersion(), portable: isBuildPortable() });
+
+  let answer;
+  try {
+    answer = await updateCheck.check();
+  } catch (error) {
+    console.error(`update: ${error.message}`);
+
+    return null;
+  }
+
+  if (!window.isDestroyed()) {
+    window.webContents.send(UPDATE_CHANNEL, answer);
+    pushAbout(window);
+  }
+
+  return answer;
+}
+
+/**
  * What the feed said about a newer release, or the truth that it has not been read yet.
  *
  * The first call builds the one reader this launch will ever have and starts its read; the panel is
@@ -797,9 +918,21 @@ function pushAbout(window) {
     console.error(`memory: ${error.message}`);
   }
 
+  // The two switches travel with the panel, read from the state file each time: a toggle the page
+  // painted from its own click and the window never wrote would be a switch that forgets itself.
+  let settings = { automatic: false, installOnQuit: false };
+  try {
+    settings = readUpdateSettings({ root: ROOT });
+  } catch (error) {
+    console.error(`update: ${error.message}`);
+  }
+
   window.webContents.send(ABOUT_CHANNEL, {
     version: app.getVersion(),
     memory,
+    portable: isBuildPortable(),
+    automatic: settings.automatic,
+    installOnQuit: settings.installOnQuit,
     update: readFeed(window),
   });
 }
@@ -1024,6 +1157,54 @@ if (process.argv.includes(SELFTEST)) {
       void flareToggle.set(enabled === true).catch((error) => console.error(`flaresolverr: ${error.message}`));
     });
 
+    // The check a person asked for: our own page clicks, the window reads the feed now, and the
+    // answer goes back on the update channel - the same message a later tick pushes, so the panel
+    // has one shape to paint.
+    ipcMain.on(UPDATE_CHECK_CHANNEL, (event) => {
+      const target = mainWindow;
+      if (target === null || event.sender !== target.webContents) return;
+
+      void updateNow(target);
+    });
+
+    // One of the two update switches, from our own page. The window validates the pair rather than
+    // trusting the page: an automatic off puts install-on-quit off with it, because there would be
+    // nothing to install - and turning automatic on starts the clock, off stops it.
+    ipcMain.on(UPDATE_SETTINGS_CHANNEL, (event, which, on) => {
+      const target = mainWindow;
+      if (target === null || event.sender !== target.webContents) return;
+
+      if (which !== 'automatic' && which !== 'installOnQuit') {
+        console.error(`update: ${JSON.stringify(which)} is not an update setting`);
+
+        return;
+      }
+      if (typeof on !== 'boolean') {
+        console.error(`update: ${which} was given ${JSON.stringify(on)} instead of true or false`);
+
+        return;
+      }
+
+      try {
+        writeUpdateSettings({
+          root: ROOT,
+          ...(which === 'automatic' ? { automatic: on, ...(on === false ? { installOnQuit: false } : {}) } : { installOnQuit: on }),
+        });
+      } catch (error) {
+        console.error(`update: ${error.message}`);
+      }
+
+      if (which === 'automatic') {
+        if (on) {
+          startAutoUpdate();
+        } else if (autoUpdate !== null) {
+          autoUpdate.stop();
+        }
+      }
+
+      pushAbout(target);
+    });
+
     // The first run's answers, from our own page and nowhere else. The state machine is what
     // decides whether they are answers: a refusal is pushed back on the channel the questions
     // came down, so the page shows it beside the form, and no done fact is written - which is
@@ -1062,9 +1243,24 @@ if (process.argv.includes(SELFTEST)) {
     });
 
     const window = createWindow();
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate(
+        appMenuTemplate({
+          onCheck: () => void updateNow(window),
+          onAbout: () => {
+            if (chrome !== null && chrome.active() !== CHROME_TAB) chrome.activate(CHROME_TAB);
+            revealWindow(mainWindow);
+          },
+          onQuit: () => {
+            void quitPath.quit();
+          },
+        }),
+      ),
+    );
     createAppTray();
 
     launch = startServices(window);
+    startAutoUpdate();
   });
 
   app.on('window-all-closed', () => {
