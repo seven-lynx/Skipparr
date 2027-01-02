@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -147,4 +147,67 @@ test('a start that finds a Forms sign-in turns it off for loopback, and only for
   );
   assert.equal(values.BindAddress, '127.0.0.1', 'and the service is still loopback only');
   assert.match(readFileSync(file, 'utf8'), /\r\n/, 'the endings the service wrote survive the rewrite');
+});
+
+/**
+ * The rule, as a check over the tree rather than a promise in a header.
+ *
+ * A module under `app/` is what ships, so one that reaches for the desktop's browser is the
+ * defect back. The patterns below are the three ways a Node or Electron module does it, and any
+ * of them anywhere in `app/` is a failure, not a warning - the fix is the loopback URL the app
+ * already has a view for. `test/` is not read: a test that names a pattern to prove it is
+ * refused is the proof, not the defect.
+ *
+ * What this check cannot see is a service opening a browser itself. That is the pinned build's
+ * `LaunchBrowser` key and its `nobrowser` switch, which the two tests above read, and the switch
+ * is why this file's name is not the only thing standing between the tree and a Firefox tab.
+ */
+const APP = join(dirname(fileURLToPath(import.meta.url)), '..', 'app');
+
+const REACHES = [
+  { name: 'shell.openExternal', pattern: /\bopenExternal\s*\(/ },
+  { name: 'a spawned browser or URL opener', pattern: /\b(?:spawn|spawnSync|exec|execSync|execFile|execFileSync)\s*\(\s*['"`](?:cmd|cmd\.exe|start|open|xdg-open|explorer|explorer\.exe)['"`]/i },
+  { name: 'a named browser process', pattern: /\b(?:spawn|exec[A-Za-z]*)\s*\(\s*['"`](?:firefox|msedge|brave|chromium|chrome)(?:\.exe)?['"`]/i },
+  { name: 'a shell start of a URL', pattern: /['"`]start['"`]\s*,?\s*\[?\s*['"`]?https?:/i },
+];
+
+/** Every module that ships, read as text, so one file cannot hide behind another's header. */
+function shipped() {
+  const found = [];
+  for (const entry of readdirSync(APP, { withFileTypes: true, recursive: true })) {
+    if (entry.isFile() === false) continue;
+    if (entry.name.endsWith('.mjs') === false && entry.name.endsWith('.js') === false) continue;
+
+    const file = join(entry.parentPath ?? entry.path, entry.name);
+    found.push({ file, text: readFileSync(file, 'utf8') });
+  }
+
+  return found;
+}
+
+test('no module in app/ can open the desktop browser, and a loopback window.open stays a window', () => {
+  const modules = shipped();
+  assert.ok(modules.length > 5, 'the tree under app/ was read, not skipped');
+
+  const offenders = [];
+  for (const { file, text } of modules) {
+    for (const { name, pattern } of REACHES) {
+      if (pattern.test(text)) offenders.push(`${file.replace(APP, 'app')}: ${name}`);
+    }
+  }
+
+  assert.deepEqual(offenders, [], 'a module reaching a browser is the defect this file exists to refuse');
+});
+
+test('the window-open policy lets a service page open a loopback window and denies anything else', () => {
+  const handlers = [];
+  const webContents = { on: () => {}, setWindowOpenHandler: (handler) => handlers.push(handler) };
+
+  applyPolicy(webContents);
+
+  assert.equal(handlers.length, 1, 'the view answers window.open through the policy');
+  assert.deepEqual(handlers[0]({ url: 'http://127.0.0.1:7878/activity' }), { action: 'allow' });
+  assert.deepEqual(handlers[0]({ url: 'https://example.com/signin' }), { action: 'deny' });
+  assert.deepEqual(handlers[0]({ url: 'http://localhost:7878/' }), { action: 'deny' }, 'a name is not loopback');
+  assert.equal(WEB_PREFERENCES.nodeIntegration, false, 'and nothing a page runs can reach Node');
 });
